@@ -102,7 +102,7 @@ class Offline(unittest.TestCase):
             result=subprocess.run([sys.executable,'tools/build.py',flag],capture_output=True,cwd=ROOT)
             self.assertNotEqual(result.returncode,0)
             self.assertIn(b'writes disabled',result.stderr)
-        for board in ('sg350h','sk-d840n','sk-d847n'):
+        for board in ('sk-d840n','sk-d847n'):
             result=subprocess.run([sys.executable,'tools/build.py','--vendor-ram','--vendor-write','--board',board],capture_output=True,cwd=ROOT)
             self.assertNotEqual(result.returncode,0)
             self.assertIn(b'writes disabled',result.stderr)

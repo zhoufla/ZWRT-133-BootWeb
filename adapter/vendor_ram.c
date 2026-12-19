@@ -66,8 +66,8 @@ void bw_led_restore(void);
  * i.e. link base 0x88000000; MTD is "nand0" with 64-byte OOB. */
 #define BW_LAYOUT_ID      BW_LAYOUT_SG350H
 #define BW_UB_LINK_BASE   0x88000000ull
-#define BW_UPLOAD_BYTES   (32u * 1024u * 1024u)
-#define BW_WRITE_CAPS     (BW_REQUIRED | BW_CAP_KERNEL_WRITE | BW_CAP_NATIVE_LAYOUT)
+#define BW_UPLOAD_BYTES   (64u * 1024u * 1024u)
+#define BW_WRITE_CAPS     (BW_REQUIRED | BW_CAP_ROOT_WRITE | BW_CAP_KERNEL_WRITE | BW_CAP_NATIVE_LAYOUT)
 #elif defined(BW_OFFLINE_BOARD) && BW_OFFLINE_BOARD == 2
 /* SK-D840N U-Boot 2021.01 link base 0x88000000; MTD is "spi-nand0" (128 B OOB). */
 #define BW_LAYOUT_ID      BW_LAYOUT_D840N
@@ -751,8 +751,8 @@ static int bw_discover_mtd(void) {
     return (found || refs) ? 0 : -1;
 }
 
-#if BW_VENDOR_WRITE_ENABLE && defined(BW_OFFLINE_BOARD) && BW_OFFLINE_BOARD != 0
-#error "hardware writes are only unlocked for F7005MV3"
+#if BW_VENDOR_WRITE_ENABLE && defined(BW_OFFLINE_BOARD) && BW_OFFLINE_BOARD != 0 && BW_OFFLINE_BOARD != 1
+#error "hardware writes are only unlocked for F7005MV3 and SG350H"
 #endif
 #if BW_VENDOR_WRITE_ENABLE
 /* ---- measured write/reset callbacks (kernel+root spans) ---- */
