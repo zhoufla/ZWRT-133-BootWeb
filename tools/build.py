@@ -54,8 +54,10 @@ def main():
                              "only an already-erased block "
                              "(BW_F7005_WRITE_TEST=1; requires --vendor-ram)")
     args = parser.parse_args()
-    if args.vendor_write or args.f7005_write_test:
+    if args.f7005_write_test:
         parser.error("hardware writes disabled in this branch")
+    if args.vendor_write and not (args.vendor_ram and args.board == "f7005"):
+        parser.error("hardware writes disabled for this board/mode")
     if args.vendor_ram and (args.host_only or args.f7005_base or args.sg350h_base):
         parser.error("RAM-only adapter requires a reviewed board profile, no overrides")
     zig = args.zig.resolve()
@@ -118,10 +120,11 @@ def main():
                 "sk-d840n": '-DBW_BASE_D840N="d4d7a4bf90fc26cc61c76000bb272fac3113c14525ab7119c3d10fbd477231f4"',
                 "sk-d847n": '-DBW_BASE_D847N="d4d7a4bf90fc26cc61c76000bb272fac3113c14525ab7119c3d10fbd477231f4"',
             }
-            name = "ram-readonly-" + args.board
+            write_flag = 1 if (args.vendor_write and args.board == "f7005") else 0
+            name = ("ram-write-" if write_flag else "ram-readonly-") + args.board
             entry = ROOT / "adapter/entry.c"
             attach = [str(ROOT / "adapter/vendor_ram.c"), f"-DBW_OFFLINE_BOARD={idx}",
-                      "-DBW_VENDOR_RAM_ENABLE=1", "-DBW_VENDOR_WRITE_ENABLE=0",
+                      "-DBW_VENDOR_RAM_ENABLE=1", f"-DBW_VENDOR_WRITE_ENABLE={write_flag}",
                       "-DBW_F7005_WRITE_TEST=0", ram_bases[args.board]]
         elf = build / (name + ".elf")
         link = ["-Wl,-T," + str(ROOT / "adapter/standalone.ld"), "-Wl,-e,bootweb_standalone"]
@@ -134,7 +137,12 @@ def main():
                         *link, "-o", str(elf)], check=True)
         subprocess.run([str(zig), "objcopy", "--output-target", "binary", str(elf),
                         str(build / (name + ".bin"))], check=True)
-    print(f"{args.board} read-only RAM candidate, untested." if args.vendor_ram else "Offline build complete. Hardware adapter locked.")
+    if args.vendor_ram and args.vendor_write:
+        print("f7005 write-enabled build (0x0..0x700000 protected).")
+    elif args.vendor_ram:
+        print(f"{args.board} read-only RAM candidate, untested.")
+    else:
+        print("Offline build complete. Hardware adapter locked.")
 
 if __name__ == "__main__":
     main()

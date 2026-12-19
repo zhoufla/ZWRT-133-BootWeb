@@ -734,6 +734,9 @@ static int bw_discover_mtd(void) {
     return (found || refs) ? 0 : -1;
 }
 
+#if BW_VENDOR_WRITE_ENABLE && defined(BW_OFFLINE_BOARD) && BW_OFFLINE_BOARD != 0
+#error "hardware writes are only unlocked for F7005MV3"
+#endif
 #if BW_VENDOR_WRITE_ENABLE
 /* ---- measured write/reset callbacks (kernel+root spans) ---- */
 static int bw_write_in_window(uint32_t offset, uint32_t length) {

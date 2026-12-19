@@ -41,7 +41,7 @@ static int reply(struct server *s,int fd,int status,const char *type,const void 
     if(h.overflow||transmit(s,fd,h.data,h.n))return -1;return transmit(s,fd,data,n);
 }
 static int enabled(struct server *s) {
-#ifndef BW_TEST_BASE
+#if !defined(BW_TEST_BASE) && !(defined(BW_VENDOR_WRITE_ENABLE) && BW_VENDOR_WRITE_ENABLE)
     (void)s;return 0;
 #endif
     uint32_t caps=s->writer.capabilities;
@@ -73,7 +73,7 @@ static void state(struct server *s,int fd,int code) {
     append(&o,"\",\"board\":\"");append(&o,li?li->board:BW_BOARD_F7005);
     append(&o,"\",\"model\":\"");append(&o,li?li->model:BW_BOARD_F7005);
     append(&o,"\",\"mode\":\"native\",\"notice\":\"");
-#ifdef BW_OFFLINE_BOARD
+#if defined(BW_OFFLINE_BOARD) && !(defined(BW_VENDOR_WRITE_ENABLE) && BW_VENDOR_WRITE_ENABLE)
     append(&o,"只读 RAM 候选版。不会擦写闪存或修改启动环境。");
 #else
     if(!s->base_known)append(&o,"未识别启动指纹，备份不可用");
@@ -217,7 +217,11 @@ int bw_serve(struct bw_platform *p) {
      * flash. */
     s.base_known=(uint32_t)bw_base_known(p->layout,base);
 #ifdef BW_OFFLINE_BOARD
-    if(!s.base_known||!bw_string(base,li->base_sha256)||p->nand.capabilities)return -1;
+    if(!s.base_known||!bw_string(base,li->base_sha256)
+#if !(defined(BW_VENDOR_WRITE_ENABLE) && BW_VENDOR_WRITE_ENABLE)
+       ||p->nand.capabilities
+#endif
+    )return -1;
 #endif
     if(bw_task_init(&s.task,p->upload,p->upload_capacity,base,p->layout,p->token))return -1;    s.writer.context=&s;s.writer.capabilities=p->nand.capabilities;s.writer.is_bad=bad;s.writer.read=read_nand;
     s.writer.erase=erase;s.writer.write_page=write_page;s.writer.verify_boot=verify_boot;s.writer.watchdog=watchdog;s.writer.progress=report_progress;

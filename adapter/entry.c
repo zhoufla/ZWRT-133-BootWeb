@@ -441,8 +441,21 @@ int bootweb_entry(int argc,char *const argv[]) {
         bw_led_restore();
         return 0;
     }
-    if(bw_vendor_net(&p))return 1;
-    return bw_serve(&p);
+    if(bw_vendor_net(&p)) {
+        bw_zxboot_usb_handoff();
+        bw_led_off();
+        bw_led_restore();
+        return 1;
+    }
+    {
+        int rc=bw_serve(&p);
+        if(rc) {
+            bw_zxboot_usb_handoff();
+            bw_led_off();
+            bw_led_restore();
+        }
+        return rc;
+    }
 }
 /* uImage entry point. `bootm` starts a standalone image with the two-argument
  * application ABI (argc in w0, argv in x1) and the linker places this section

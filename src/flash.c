@@ -76,7 +76,7 @@ int bw_execute(const void *v,size_t n,const char *base,uint32_t layout,const str
     const struct bw_layout_info *li=bw_layout_info(layout);
     (void)ubi_work;(void)ubi_work_bytes;
     if(!error)return -1;error[0]=0;
-#ifndef BW_TEST_BASE
+#if !defined(BW_TEST_BASE) && !(defined(BW_VENDOR_WRITE_ENABLE) && BW_VENDOR_WRITE_ENABLE)
     return bw_fail(error,"offline release: hardware writes locked");
 #endif
     if(!p||!scratch||work_bytes<BW_ERASE_SIZE||!p->is_bad||!p->read||!p->erase||!p->write_page)
