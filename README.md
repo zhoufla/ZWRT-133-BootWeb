@@ -62,3 +62,7 @@ web_replay 通过本机 HTTP 上传并确认。backup_check 只读取原目录�
 ### SK-D840N 实机检查
 
 见 [SK-D840N 验证报告](reports/SK-D840N-验证.md)。可通过 BOOTWEB_HOST 指定 IPv4 地址，通过 BOOTWEB_SOCKET 指定已验证目标的 OpenSSH 复用套接字。仅使用本人控制、对应当前设备的会话和 BOOTWEB_HOSTS 文件。工具不保存登录密码。tools/live_board.py 将完整快照和环境区之前的启动代码分开核验，后者只作为识别证据。
+
+### SK-D847N 无线校准核验
+
+查看 [SK-D847N 实机报告](reports/SK-D847N-验证.md)。在仓库根目录按上文设置已验证的 SSH 连接，运行 python3 -m tools.check_wlan sk-d847n /mnt/f/Documents/光猫/SK-D847N 。工具要求恰好一份全片备份中的 WLAN 区域与实机一致，并核对提取文件和两个 PHY 的 EEPROM。若调试文件不可读，检查会停止，不会改变挂载或权限。对于 sk-d840n，只比对独立 WLAN 备份。

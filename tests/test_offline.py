@@ -130,3 +130,30 @@ class Offline(unittest.TestCase):
             blob[0x17ffff]=1
             self.assertFalse(boot_identity.code_match(profile,blob)[1])
             with self.assertRaises(ValueError):boot_identity.code_match(profile,blob[:-1])
+
+    def test_wlan_requires_unique_full_backup(self):
+        import tempfile
+        from tools.check_wlan import local_matches, digest
+        p=profiles()[3]
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            block=b'X'*(4<<20)
+            for name in ('a','b'):
+                f=root/name/'files/mtd0_whole.bin'
+                f.parent.mkdir(parents=True)
+                with f.open('wb') as out:
+                    out.truncate(256<<20)
+                    out.seek(88<<20)
+                    out.write(block)
+                if name=='a':
+                    self.assertEqual(local_matches(p,root,digest(block)),(1,1))
+                    with self.assertRaises(ValueError):local_matches(p,root,digest(b'other'))
+            with self.assertRaises(ValueError):local_matches(p,root,digest(block))
+
+    def test_calibration_requires_both_phys(self):
+        from tools.check_wlan import verify_eeprom,digest
+        row='4096 '+digest(b'x'*4096)
+        verify_eeprom([row]*3)
+        for invalid in ([row]*2,[row,row,'4096 '+digest(b'y'*4096)],
+                        ['4096 '+digest(bytes(4096))]*3,['2048 '+digest(b'x'*2048)]*3):
+            with self.assertRaises(ValueError):verify_eeprom(invalid)
