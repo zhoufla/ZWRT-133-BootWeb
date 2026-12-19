@@ -1,6 +1,7 @@
 """Read-only Linux geometry, installed FIT and reserved slot checks. No raw dumps saved."""
 from check_live import query,digest
 from boards import profiles,ROOT
+from boot_identity import code_match
 import sys,ctypes as C,struct,zlib
 def main(name):
     p,=[b for b in profiles() if b['layout']==name]
@@ -30,7 +31,8 @@ def main(name):
         if query(f'sha256sum /dev/mtd{i}ro').decode().split()[0]!=digest(data):raise ValueError('inconsistent NAND read')
         print('mtd',i,'double read SHA256',digest(data),flush=True)
         if i==0:
-            print('snapshot match',bool(lib.bw_snapshot_matches(p['id'],data,C.c_size_t(size))))
+            print('pre-env code SHA256 and unique board match',*code_match(p,data))
+            print('full snapshot match',bool(lib.bw_snapshot_matches(p['id'],data,C.c_size_t(size))))
             print('first block',digest(data[:131072]))
         if i==3:
             slot=data[-262144:]

@@ -113,3 +113,20 @@ class Offline(unittest.TestCase):
             with self.assertRaises(ValueError):validate(dict(p,unexpected=True),schema)
             with self.assertRaises(ValueError):validate(dict(p,id=False),schema)
             with self.assertRaises(ValueError):validate(dict(p,network=dict(p['network'],lease_seconds=0)),schema)
+
+    def test_boot_code_identity_ignores_only_env(self):
+        import hashlib
+        from unittest.mock import patch
+        from tools import boot_identity
+        profile=profiles()[2]
+        blob=bytearray(2<<20)
+        ref=hashlib.sha256(blob[:0x180000]).hexdigest()
+        with patch.dict(boot_identity.REFERENCES,{'sk-d840n':[ref]}):
+            blob[0x180000]=1
+            self.assertTrue(boot_identity.code_match(profile,blob)[1])
+            self.assertFalse(boot_identity.code_match(profiles()[3],blob)[1])
+            with patch.dict(boot_identity.REFERENCES,{'sk-d847n':[ref]}):
+                self.assertFalse(boot_identity.code_match(profile,blob)[1])
+            blob[0x17ffff]=1
+            self.assertFalse(boot_identity.code_match(profile,blob)[1])
+            with self.assertRaises(ValueError):boot_identity.code_match(profile,blob[:-1])

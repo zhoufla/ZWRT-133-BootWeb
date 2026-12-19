@@ -1,0 +1,70 @@
+skyworth,sk-d840n 7.3.9 aarch64
+DISTRIB_REVISION='r0-291d625'
+Filesystem                Size      Used Available Use% Mounted on
+/dev/ubi0_1             151.1M     29.7M    116.7M  20% /overlay
+
+MTD: name | offset size erase page bad failed corrected
+mtd0|boot|0 2097152 131072 2048 0 0 0
+mtd1|ubiconcat0|2097152 33554432 131072 2048 0 0 0
+mtd2|kernel1|35651584 33554432 131072 2048 0 0 0
+mtd3|others|69206016 6291456 131072 2048 0 0 0
+mtd4|parameter tags|75497472 4194304 131072 2048 0 0 0
+mtd5|usercfg|79691776 8388608 131072 2048 0 0 3
+mtd6|middleware|88080384 4194304 131072 2048 0 0 0
+mtd7|wlan|92274688 4194304 131072 2048 0 0 0
+mtd8|ubiconcat1|96468992 171966464 131072 2048 0 0 0
+mtd9|ubi|0 205520896 131072 2048 0 0 0
+[    2.387176] ubi0: good PEBs: 1568, bad PEBs: 0, corrupted PEBs: 0
+
+mtd 0 double read SHA256 f4574831d45af3c48c6f5a4283a4eda4d5c8d61b26be76140737b0dd5b3edab7
+snapshot match False
+first block d4d7a4bf90fc26cc61c76000bb272fac3113c14525ab7119c3d10fbd477231f4
+mtd 3 double read SHA256 a29cd7ac46f1ff34a7136b2fa7e79e2821731a5ab2e948d66c652c7d127ed770
+slot erased True
+mtd 2 double read SHA256 f584ef46c7ba655b67e52ea4d6d48806750e6a50ac9f2e253295106395804c4a
+FIT 480 7557812 e2d6062d13e02a78029522dea30faad9e8fee6d5ab46fd97b6bc2fe2b2be5b7c
+embedded DTB and FIT configuration match
+Linux read-only checks finished. No device writes.
+pre-env SHA256 60deacaf71debde6c334260b79a16f3de8398cc59c1ce5c0958ce8c661c6f4fd
+matching pre-env: True matching env: False different 128K blocks: [12]
+[    0.525519] spi-nand spi0.0: UNIM SPI NAND was found.
+[    0.529171] spi-nand spi0.0: 256 MiB, block size: 128 KiB, page size: 2048, OOB size: 128
+[    2.387176] ubi0: good PEBs: 1568, bad PEBs: 0, corrupted PEBs: 0
+[    2.387196] ubi0: available PEBs: 0, total reserved PEBs: 1568, PEBs reserved for bad PEB handling: 31
+b13a346f0d8734c2d7c1526c38cf927a15d236f1985111dfd5416e5f9c4bf7c3  /dev/mtd7ro
+0
+rootfs
+lan1 down -1
+lan2 up 1000
+lan3 up 1000
+lan4 down -1
+sk-d840n Linux RO web, confirm/kernel denied, boot double read 2097152 f4574831d45af3c48c6f5a4283a4eda4d5c8d61b26be76140737b0dd5b3edab7
+Read-only checks for skyworth,sk-d840n
+mtd0 boot bad_blocks=0
+mtd1 ubiconcat0 bad_blocks=0
+mtd2 kernel1 bad_blocks=0
+mtd3 others bad_blocks=0
+mtd4 parameter tags bad_blocks=0
+mtd5 usercfg bad_blocks=0
+mtd6 middleware bad_blocks=0
+mtd7 wlan bad_blocks=0
+mtd8 ubiconcat1 bad_blocks=0
+Reserved slot is erased.
+Read-only checks completed. No write authorization.
+sk-d840n Linux RO web, confirm/kernel denied, boot double read 2097152 f4574831d45af3c48c6f5a4283a4eda4d5c8d61b26be76140737b0dd5b3edab7
+sk-d840n Linux RO web, WLAN double read 4194304 b13a346f0d8734c2d7c1526c38cf927a15d236f1985111dfd5416e5f9c4bf7c3
+code match sg350h False
+code match sk-d840n True
+code match sk-d847n False
+skyworth,sk-d840n
+mtd0 bad=0 ecc_failed=0 corrected=30
+mtd1 bad=0 ecc_failed=0 corrected=0
+mtd2 bad=0 ecc_failed=0 corrected=0
+mtd3 bad=0 ecc_failed=0 corrected=0
+mtd4 bad=0 ecc_failed=0 corrected=0
+mtd5 bad=0 ecc_failed=0 corrected=3
+mtd6 bad=0 ecc_failed=0 corrected=0
+mtd7 bad=0 ecc_failed=0 corrected=0
+mtd8 bad=0 ecc_failed=0 corrected=0
+mtd9 bad=0 ecc_failed=0 corrected=0
+0

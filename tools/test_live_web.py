@@ -23,6 +23,10 @@ def check(layout):
             call('/backup/kernel',409)
             data=call('/backup/boot',200)
             print(layout,'Linux RO web, confirm/kernel denied, boot double read',len(data),hashlib.sha256(data).hexdigest())
+            if layout.startswith('sk-'):
+                wlan=call('/backup/wlan',200)
+                if len(wlan)!=4<<20:raise ValueError('truncated WLAN backup')
+                print(layout,'Linux RO web, WLAN double read',len(wlan),hashlib.sha256(wlan).hexdigest())
         finally:
             srv.shutdown();t.join()
 if __name__=='__main__':check(sys.argv[1])

@@ -58,3 +58,7 @@ web_replay 通过本机 HTTP 上传并确认。backup_check 只读取原目录�
 4. F7005MV3 需复验网络、升级与启动。SG350H 需复验 Reset、跨段升级和 overlay 容量。创维两款需先核实网口、Reset、MTD 和 PHY LED，并比较无线校准区。四款均需验证断电重启和回滚。上述事项不在本次实机操作范围内。
 
 项目沿用上游 GPL-2.0-only，lwIP 的许可证见 third_party/lwip/COPYING。
+
+### SK-D840N 实机检查
+
+见 [SK-D840N 验证报告](reports/SK-D840N-验证.md)。可通过 BOOTWEB_HOST 指定 IPv4 地址，通过 BOOTWEB_SOCKET 指定已验证目标的 OpenSSH 复用套接字。仅使用本人控制、对应当前设备的会话和 BOOTWEB_HOSTS 文件。工具不保存登录密码。tools/live_board.py 将完整快照和环境区之前的启动代码分开核验，后者只作为识别证据。

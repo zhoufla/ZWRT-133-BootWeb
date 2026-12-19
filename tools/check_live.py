@@ -3,10 +3,14 @@ import hashlib, subprocess, sys, zlib, struct, tarfile
 import ctypes as C
 from pathlib import Path
 from os import environ
-HOST="192.168.1.1"
+from ipaddress import IPv4Address
+HOST=str(IPv4Address(environ.get("BOOTWEB_HOST","192.168.1.1")))
+
 def query(cmd, length=None):
     key=Path(environ["BOOTWEB_HOSTS"]).resolve(strict=True)
-    data=subprocess.check_output(["ssh","-n","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","UpdateHostKeys=no","-o","HostKeyAlgorithms=ssh-ed25519","-o","UserKnownHostsFile="+str(key),"-o","ConnectTimeout=5","root@"+HOST,cmd],timeout=90)
+    socket=environ.get("BOOTWEB_SOCKET")
+    options=["-S",str(Path(socket).resolve(strict=True))] if socket else []
+    data=subprocess.check_output(["ssh","-n",*options,"-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","UpdateHostKeys=no","-o","HostKeyAlgorithms=ssh-ed25519","-o","UserKnownHostsFile="+str(key),"-o","ConnectTimeout=5","root@"+HOST,cmd],timeout=90)
     if length is not None and len(data)!=length: raise ValueError(('short read',len(data),length))
     return data
 
