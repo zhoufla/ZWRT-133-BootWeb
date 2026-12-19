@@ -178,16 +178,33 @@ _Static_assert(__builtin_offsetof(struct bw_ub_erase_info, next) == 0x50, "erase
  * in its first 4 KiB, bootweb in its last 256 KiB) and the stock "parameter
  * tags" window at 0x500000 -- is outside every write span. The F7005 env at
  * 0x280000 is never rewritten. */
-#ifdef BW_SG350H
+#if (defined(BW_OFFLINE_BOARD) && BW_OFFLINE_BOARD == 1) || defined(BW_SG350H)
+/* SG350H: kernel1 (32 MiB @0x2200000), ubiconcat0 (32 MiB @0x200000),
+ * ubiconcat1 (179 MiB @0x4c00000). boot/others/parameter tags/GN25L95_datas
+ * stay strictly outside every write window. */
 #define BW_WRITE_START 0x2200000u
 #define BW_WRITE_END   0x4200000u
-#define BW_ROOT_START  0u
-#define BW_ROOT_END    0u
+#define BW_ROOT_START  0x0200000u
+#define BW_ROOT_END    0x2200000u
+#define BW_ROOT2_START 0x4c00000u
+#define BW_ROOT2_END   0xff00000u
+#elif defined(BW_OFFLINE_BOARD) && (BW_OFFLINE_BOARD == 2 || BW_OFFLINE_BOARD == 3)
+/* SK-D840N / SK-D847N: kernel1 (32 MiB @0x2200000), ubiconcat0 (32 MiB
+ * @0x200000), ubiconcat1 (164 MiB @0x5c00000). boot/others/parameter tags/
+ * usercfg/middleware/wlan stay strictly outside every write window. */
+#define BW_WRITE_START 0x2200000u
+#define BW_WRITE_END   0x4200000u
+#define BW_ROOT_START  0x0200000u
+#define BW_ROOT_END    0x2200000u
+#define BW_ROOT2_START 0x5c00000u
+#define BW_ROOT2_END   0x10000000u
 #else
 #define BW_WRITE_START 0x700000u
 #define BW_WRITE_END   0x1700000u
 #define BW_ROOT_START  0x1700000u
 #define BW_ROOT_END    0x10000000u
+#define BW_ROOT2_START 0u
+#define BW_ROOT2_END   0u
 #endif
 #endif
 
@@ -743,6 +760,7 @@ static int bw_write_in_window(uint32_t offset, uint32_t length) {
     uint64_t end = (uint64_t)offset + length;
     if (offset >= BW_WRITE_START && end <= BW_WRITE_END) return 1;
     if (offset >= BW_ROOT_START && end <= BW_ROOT_END) return 1;
+    if (BW_ROOT2_START < BW_ROOT2_END && offset >= BW_ROOT2_START && end <= BW_ROOT2_END) return 1;
     return 0;
 }
 /* F7005 has no linked write symbols: these wrap the self-discovered erase and

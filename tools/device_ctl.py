@@ -21,9 +21,13 @@ check_mtd() {
     [ "$(cat "$m/ecc_failures")" = 0 ] || deny "mtd$1 ECC errors"
     count=$(cat "$m/bad_blocks")
     echo "mtd$1 $2 bad_blocks=$count"
-    if [ "$count" != 0 ]; then bad=1; fi
+    if [ "$count" != 0 ]; then
+        case "$2" in
+            boot|u-boot|others) deny "bad block in $2" ;;
+            *) echo "WARN: mtd$1 $2 has $count bad blocks (UBI will skip)" ;;
+        esac
+    fi
 }
-bad=0
 board=$(cat /tmp/sysinfo/board_name)
 echo "Read-only checks for $board"
 case "$board" in
@@ -45,7 +49,6 @@ slotdev=${slotdev%ro}
 sum=$(dd if="$slot" bs=131072 skip="$skip" count=2 2>/dev/null | sha256sum)
 [ "${sum%% *}" = 'BLANK' ] || deny 'slot occupied or unreadable, leave intact'
 echo 'Reserved slot is erased.'
-[ "$bad" = 0 ] || deny 'bad blocks found, review NAND condition'
 echo 'Read-only checks completed. No write authorization.'
 '''.replace('BLANK',hashlib.sha256(bytes([255])*262144).hexdigest())
     return start
