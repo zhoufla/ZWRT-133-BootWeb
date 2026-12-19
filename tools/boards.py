@@ -85,8 +85,9 @@ def generate(out):
         ids = [compat] + p['aliases']
         definitions.append(f'static const char *const ids{i}[]={{'+','.join(map(json.dumps,ids))+',0};')
         if i >= 2:
+            macro = 'BW_BASE_D840N' if i == 2 else 'BW_BASE_D847N'
             fingerprint = hashlib.sha256(bytes([66+i])*131072).hexdigest()
-            definitions.append(f'#ifdef BW_TEST_BASE\n#define SK{i} "{fingerprint}"\n#else\n#define SK{i} ""\n#endif')
+            definitions.append(f'#ifdef {macro}\n#define SK{i} {macro}\n#elif defined(BW_TEST_BASE)\n#define SK{i} "{fingerprint}"\n#else\n#define SK{i} ""\n#endif')
         base = ['BW_BASE_F7005','BW_BASE_SG350H','SK2','SK3'][i]
         k,cap = [v<<20 for v in p['kernel_mib']]
         size = sum(v for _,v in p['ubi_mib'])<<20

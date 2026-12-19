@@ -157,3 +157,63 @@ class Offline(unittest.TestCase):
         for invalid in ([row]*2,[row,row,'4096 '+digest(b'y'*4096)],
                         ['4096 '+digest(bytes(4096))]*3,['2048 '+digest(b'x'*2048)]*3):
             with self.assertRaises(ValueError):verify_eeprom(invalid)
+
+    def test_rx_hook_probe(self):
+        import ctypes as C, struct
+        probe = Core().lib.bw_probe_rx_hook
+        probe.argtypes = [C.POINTER(C.c_uint32), C.c_size_t, C.c_size_t]
+        probe.restype = C.c_size_t
+        def adrp(rd, imm_pages):
+            u = imm_pages & 0x1FFFFF
+            immlo = u & 3
+            immhi = (u >> 2) & 0x7FFFF
+            return 0x90000000 | (immlo << 29) | (immhi << 5) | (rd & 31)
+        def ldr_x(rt, rn, imm_bytes):
+            assert imm_bytes % 8 == 0
+            return 0xF9400000 | ((imm_bytes // 8) << 10) | ((rn & 31) << 5) | (rt & 31)
+        def cbnz_x(rt, imm_words=4):
+            return 0xB5000000 | ((imm_words & 0x7FFFF) << 5) | (rt & 31)
+        def blr(rn):
+            return 0xD63F0000 | ((rn & 31) << 5)
+        nop = 0xD503201F
+        base = 0x9F6CBDD4
+        # Positive offset with decoy ldr (no cbnz) before real sequence.
+        seq = [ldr_x(1, 0, 0xE0), nop, adrp(0, 0xA0), ldr_x(3, 0, 0xE0), cbnz_x(3), nop, nop, blr(3)]
+        arr = (C.c_uint32 * len(seq))(*seq)
+        expected = ((base + 2 * 4) & ~0xFFF) + (0xA0 << 12) + 0xE0
+        self.assertEqual(probe(arr, len(seq), base), expected)
+        # Negative page offset (signed 21-bit decode, UBSan clean).
+        neg = [adrp(8, -0x12), nop, ldr_x(9, 8, 0xA60), cbnz_x(9), nop, blr(9)]
+        narr = (C.c_uint32 * len(neg))(*neg)
+        nexp = (base & ~0xFFF) - (0x12 << 12) + 0xA60
+        self.assertEqual(probe(narr, len(neg), base), nexp)
+        # Negative cases: missing blr, mismatched regs, missing adrp, too short.
+        for bad in (
+            [adrp(0, 5), ldr_x(3, 0, 0xE0), cbnz_x(3), nop, nop],
+            [adrp(0, 5), ldr_x(3, 0, 0xE0), cbnz_x(4), blr(3)],
+            [adrp(0, 5), ldr_x(3, 0, 0xE0), cbnz_x(3), blr(4)],
+            [nop, ldr_x(3, 0, 0xE0), cbnz_x(3), blr(3)],
+            [adrp(0, 5), ldr_x(3, 0, 0xE0)],
+        ):
+            barr = (C.c_uint32 * len(bad))(*bad)
+            self.assertEqual(probe(barr, len(bad), base), 0)
+
+    def test_ram_readonly_candidates_metadata(self):
+        import struct, zlib
+        exp = ROOT / 'dist/experimental'
+        for filename in (
+            'f7005-n22-ram-readonly.img',
+            'sg350h-ram-readonly.img',
+            'sk-d840n-ram-readonly.img',
+            'sk-d847n-ram-readonly.img',
+        ):
+            path = exp / filename
+            self.assertTrue(path.is_file(), f'missing {filename}')
+            data = path.read_bytes()
+            self.assertGreater(len(data), 64)
+            self.assertLess(len(data), 160 * 1024)
+            hdr, body = data[:64], data[64:]
+            magic, hcrc, stamp, size, load, entry, dcrc = struct.unpack('>7I', hdr[:28])
+            self.assertEqual((magic, stamp, size, load, entry), (0x27051956, 0, len(body), 0x93000000, 0x93000000))
+            self.assertEqual(dcrc, zlib.crc32(body))
+            self.assertEqual(hcrc, zlib.crc32(hdr[:4] + bytes(4) + hdr[8:]))

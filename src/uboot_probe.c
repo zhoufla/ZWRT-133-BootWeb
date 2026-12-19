@@ -15,3 +15,35 @@ int bw_snapshot_matches(uint32_t layout,const void *data,size_t n){
     default:return 0;
     }
 }
+uintptr_t bw_probe_rx_hook(const uint32_t *insns,size_t count,uintptr_t base){
+    size_t i,j,k;
+    if(!insns||count<3)return 0;
+    for(i=0;i+2<count;i++){
+        uint32_t ins=insns[i];
+        unsigned rn,rt;
+        int blr=0;
+        if((ins&0xFFC00000u)!=0xF9400000u)continue; /* ldr Xt,[Xn,#imm12] */
+        rn=(ins>>5)&0x1Fu;
+        rt=ins&0x1Fu;
+        if((insns[i+1]&0xFF000000u)!=0xB5000000u)continue; /* cbnz Xt */
+        if((insns[i+1]&0x1Fu)!=rt)continue;
+        for(k=2;k<=16&&i+k<count;k++){
+            if((insns[i+k]&0xFFFFFC1Fu)==0xD63F0000u&&
+               ((insns[i+k]>>5)&0x1Fu)==rt){blr=1;break;}
+        }
+        if(!blr)continue;
+        for(j=1;j<=8&&j<=i;j++){
+            uint32_t a=insns[i-j];
+            int64_t imm;
+            uintptr_t apc,page;
+            if((a&0x9F000000u)!=0x90000000u)continue; /* adrp Xn,page */
+            if((a&0x1Fu)!=rn)continue;
+            imm=((int64_t)((a>>5)&0x7FFFFu)<<2)|((a>>29)&3u);
+            if(imm&(1ll<<20))imm-=(1ll<<21);
+            apc=base+(uintptr_t)(i-j)*4u;
+            page=(apc&~(uintptr_t)0xFFFull)+(uintptr_t)((uint64_t)imm<<12);
+            return page+(uintptr_t)(((ins>>10)&0xFFFu)*8u);
+        }
+    }
+    return 0;
+}

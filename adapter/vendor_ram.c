@@ -61,7 +61,26 @@ void bw_led_restore(void);
 #define BW_UART_BASE 0x10d0d000u
 #define BW_UART_DR   0x04u
 
-#ifdef BW_SG350H
+#if defined(BW_OFFLINE_BOARD) && BW_OFFLINE_BOARD == 1
+/* SG350H U-Boot 2021.01 reports relocaddr=0x9FF41000 with reloc off=0x17F41000,
+ * i.e. link base 0x88000000; MTD is "nand0" with 64-byte OOB. */
+#define BW_LAYOUT_ID      BW_LAYOUT_SG350H
+#define BW_UB_LINK_BASE   0x88000000ull
+#define BW_UPLOAD_BYTES   (32u * 1024u * 1024u)
+#define BW_WRITE_CAPS     (BW_REQUIRED | BW_CAP_KERNEL_WRITE | BW_CAP_NATIVE_LAYOUT)
+#elif defined(BW_OFFLINE_BOARD) && BW_OFFLINE_BOARD == 2
+/* SK-D840N U-Boot 2021.01 link base 0x88000000; MTD is "spi-nand0" (128 B OOB). */
+#define BW_LAYOUT_ID      BW_LAYOUT_D840N
+#define BW_UB_LINK_BASE   0x88000000ull
+#define BW_UPLOAD_BYTES   (32u * 1024u * 1024u)
+#define BW_WRITE_CAPS     0u
+#elif defined(BW_OFFLINE_BOARD) && BW_OFFLINE_BOARD == 3
+/* SK-D847N U-Boot 2021.01 link base 0x88000000; MTD is "spi-nand0" (128 B OOB). */
+#define BW_LAYOUT_ID      BW_LAYOUT_D847N
+#define BW_UB_LINK_BASE   0x88000000ull
+#define BW_UPLOAD_BYTES   (32u * 1024u * 1024u)
+#define BW_WRITE_CAPS     0u
+#elif defined(BW_SG350H)
 /* SG350H U-Boot 2021.01 reports relocaddr=0x9FF41000 with reloc off=0x17F41000,
  * i.e. link base 0x88000000; MTD is "nand0" with 64-byte OOB. */
 #define BW_LAYOUT_ID      BW_LAYOUT_SG350H
@@ -372,7 +391,7 @@ static int bw_ub_init(void) {
  * writesize/oobsize. Nothing here calls into U-Boot; it only dumps. */
 #define BW_SCAN_START   0x9E000000ull
 #define BW_SCAN_END     0xA0000000ull
-#ifdef BW_SG350H
+#if (defined(BW_OFFLINE_BOARD) && BW_OFFLINE_BOARD == 1) || defined(BW_SG350H)
 #define BW_MTD_NAME     "nand0"
 #define BW_MTD_NAME_LEN 5u
 #define BW_MTD_OOB_SIZE 0x40u
@@ -387,7 +406,7 @@ static int bw_ub_init(void) {
 static uintptr_t bw_find_text(uintptr_t start, uintptr_t end) {
     uintptr_t p;
     for (p = start; p + BW_MTD_NAME_LEN < end; p++) {
-        if (*(volatile unsigned char *)p != (unsigned char)'s') continue;
+        if (*(volatile unsigned char *)p != (unsigned char)BW_MTD_NAME[0]) continue;
         if (bw_same_text((const char *)p, BW_MTD_NAME)) return p;
     }
     return 0;
@@ -785,40 +804,13 @@ void bw_rx_hook_c(void *address, int length) {
  * Locate the slot structurally, not by a fixed offset: the ldr must be followed
  * by `cbnz Xt` and, within the next 16 instructions, by `blr Xt`; then resolve
  * the matching adrp and use the ldr's own immediate. */
+static uintptr_t bw_rx_hook_addr;
 static uintptr_t bw_eth_scan_hook_slot(void) {
-    const uint32_t *p = (const uint32_t *)(uintptr_t)bw_eth->recv;
-    uintptr_t base = (uintptr_t)bw_eth->recv;
-    int i, j, k;
-    for (i = 0; i + 20 < (int)(0x8000u / 4u); i++) {
-        uint32_t ins = p[i];
-        unsigned rn, rt;
-        int blr = 0;
-        if ((ins & 0xFFC00000u) != 0xF9400000u) continue; /* ldr Xt,[Xn,#imm12] */
-        rn = (ins >> 5) & 0x1Fu;
-        rt = ins & 0x1Fu;
-        if ((p[i + 1] & 0xFF000000u) != 0xB5000000u) continue; /* cbnz Xt */
-        if ((p[i + 1] & 0x1Fu) != rt) continue;
-        for (k = 2; k <= 16; k++)
-            if ((p[i + k] & 0xFFFFFC1Fu) == 0xD63F0000u &&
-                ((p[i + k] >> 5) & 0x1Fu) == rt) { blr = 1; break; }
-        if (!blr) continue;
-        for (j = 1; j <= 8 && i - j >= 0; j++) {
-            uint32_t a = p[i - j];
-            int64_t imm, off;
-            uintptr_t apc, page;
-            if ((a & 0x9F000000u) != 0x90000000u) continue; /* adrp Xd,page */
-            if ((a & 0x1Fu) != rn) continue;
-            imm = ((int64_t)((a >> 5) & 0x7FFFFu) << 2) | ((a >> 29) & 3u);
-            if (imm & (1 << 20)) imm -= (1 << 21);
-            off = imm << 12;
-            apc = base + (uintptr_t)(i - j) * 4u;
-            page = (apc & ~0xFFFull) + (uintptr_t)off;
-            return page + (uintptr_t)(((ins >> 10) & 0xFFFu) * 8u);
-        }
-    }
-    return (uintptr_t)bw_eth->recv + BW_ETH_HOOK_FROM_RECV;
+    if (!bw_eth || !bw_eth->recv) return 0;
+    return bw_probe_rx_hook((const uint32_t *)(uintptr_t)bw_eth->recv,
+                            0x8000u / 4u, (uintptr_t)bw_eth->recv);
 }
-static uintptr_t bw_eth_hook_slot(void) { return bw_eth_scan_hook_slot(); }
+static uintptr_t bw_eth_hook_slot(void) { return bw_rx_hook_addr; }
 static int bw_eth_init(void) {
     /* The vendor image exposes no eth_current symbol, so locate the unique
      * eth0 eth_device by name and require all four driver callbacks to point
@@ -838,6 +830,12 @@ static int bw_eth_init(void) {
     }
     if (!dev) return -1;
     bw_eth = dev;
+    bw_rx_hook_addr = bw_eth_scan_hook_slot();
+    if (!bw_rx_hook_addr) {
+        bw_log_text("[bootweb] eth-rx-hook-not-found\r\n");
+        bw_eth = 0;
+        return -1;
+    }
     bw_copy_bytes(bw_mac, dev->mac, sizeof(bw_mac));
     return 0;
 }
@@ -892,6 +890,7 @@ static int bw_eth_poll_frames(void *context, void (*receive)(void *, const void 
     (void)context;
     if (!bw_eth || !receive) return -1;
     hook = (uintptr_t *)bw_eth_hook_slot();
+    if (!hook) return -1;
     saved = *hook;
 #if BW_VENDOR_DEBUG
     if (!rxhook_logged) {

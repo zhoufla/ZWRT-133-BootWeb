@@ -38,7 +38,7 @@ class MemoryHTTP:
                                  C.addressof(self.scratch), len(self.scratch), self.token.encode(),
                                  0, *self.callbacks)
 
-    def add(self, method, path, body=b"", *, declared=None, host="192.168.9.1", origin=None,
+    def add(self, method, path, body=b"", *, declared=None, host="192.168.113.1", origin=None,
             token=None, disconnect_reply=False):
         if isinstance(body, str):
             body = body.encode()
@@ -53,7 +53,7 @@ class MemoryHTTP:
                            "disconnect_reply": disconnect_reply})
 
     def listen(self, ctx, address, port):
-        if (address, port) != (0xc0a80901, 80):
+        if (address, port) != (0xc0a87101, 80):
             self.errors.append("incorrect recovery address")
             return -1
         return 0

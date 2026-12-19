@@ -664,7 +664,7 @@ class HttpTests(unittest.TestCase):
         cls.core = Core()
 
     def header(self, method="GET", path="/api/state", extra=""):
-        return (f"{method} {path} HTTP/1.1\r\nHost: 192.168.9.1\r\n{extra}\r\n").encode()
+        return (f"{method} {path} HTTP/1.1\r\nHost: 192.168.113.1\r\n{extra}\r\n").encode()
 
     def test_bounded_http_contract(self):
         self.assertEqual(self.core.parse_http(self.header()).path, b"/api/state")
@@ -858,6 +858,8 @@ class SourceTests(unittest.TestCase):
             self.assertIn(needle, source)
         # The RX hook is installed for exactly one recv() and restored even
         # when recv fails; a foreign hook is never clobbered.
+        self.assertIn("bw_probe_rx_hook", source)
+        self.assertIn("if (!hook) return -1;", source)
         self.assertIn("saved = *hook;", source)
         self.assertIn("if (saved) return -1;", source)
         self.assertIn("*hook = saved;", source)

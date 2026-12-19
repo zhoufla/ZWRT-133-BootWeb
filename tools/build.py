@@ -56,8 +56,8 @@ def main():
     args = parser.parse_args()
     if args.vendor_write or args.f7005_write_test:
         parser.error("hardware writes disabled in this branch")
-    if args.vendor_ram and (args.board!="f7005" or args.host_only or args.f7005_base or args.sg350h_base):
-        parser.error("RAM-only adapter requires the reviewed F7005 profile, no overrides")
+    if args.vendor_ram and (args.host_only or args.f7005_base or args.sg350h_base):
+        parser.error("RAM-only adapter requires a reviewed board profile, no overrides")
     zig = args.zig.resolve()
     if not zig.is_file():
         parser.error("provide --zig; no compiler was found")
@@ -111,11 +111,18 @@ def main():
         attach = [str(ROOT / "adapter/vendor_unverified.c"), "-DBW_OFFLINE_BOARD="+str(NAMES.index(args.board))]
         entry = ROOT / "adapter/offline_entry.c"
         if args.vendor_ram:
-            name = "ram-readonly-f7005"
+            idx = NAMES.index(args.board)
+            ram_bases = {
+                "f7005": "-DBW_BASE_F7005=BW_BASE_F7005_N22",
+                "sg350h": '-DBW_BASE_SG350H="2ddcc300c1116a019e66a3cff88c836002dd6c26ed37f11cd2b26607c3656b39"',
+                "sk-d840n": '-DBW_BASE_D840N="d4d7a4bf90fc26cc61c76000bb272fac3113c14525ab7119c3d10fbd477231f4"',
+                "sk-d847n": '-DBW_BASE_D847N="d4d7a4bf90fc26cc61c76000bb272fac3113c14525ab7119c3d10fbd477231f4"',
+            }
+            name = "ram-readonly-" + args.board
             entry = ROOT / "adapter/entry.c"
-            attach = [str(ROOT / "adapter/vendor_ram.c"), "-DBW_OFFLINE_BOARD=0",
+            attach = [str(ROOT / "adapter/vendor_ram.c"), f"-DBW_OFFLINE_BOARD={idx}",
                       "-DBW_VENDOR_RAM_ENABLE=1", "-DBW_VENDOR_WRITE_ENABLE=0",
-                      "-DBW_F7005_WRITE_TEST=0", "-DBW_BASE_F7005=BW_BASE_F7005_N22"]
+                      "-DBW_F7005_WRITE_TEST=0", ram_bases[args.board]]
         elf = build / (name + ".elf")
         link = ["-Wl,-T," + str(ROOT / "adapter/standalone.ld"), "-Wl,-e,bootweb_standalone"]
         subprocess.run([str(zig), "cc", *flags, "-target", "aarch64-freestanding-none",
@@ -127,7 +134,7 @@ def main():
                         *link, "-o", str(elf)], check=True)
         subprocess.run([str(zig), "objcopy", "--output-target", "binary", str(elf),
                         str(build / (name + ".bin"))], check=True)
-    print("F7005 read-only RAM candidate, untested." if args.vendor_ram else "Offline build complete. Hardware adapter locked.")
+    print(f"{args.board} read-only RAM candidate, untested." if args.vendor_ram else "Offline build complete. Hardware adapter locked.")
 
 if __name__ == "__main__":
     main()

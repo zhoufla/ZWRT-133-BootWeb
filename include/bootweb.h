@@ -215,4 +215,7 @@ struct bw_entry_io {
 /* 1 = continuously held for 3 seconds; 0 = normal boot; -1 = unverified/error.
  * No GPIO number or MMIO register is guessed or modified by this function. */
 BW_API int bw_reset_entry(const struct bw_entry_io *);
+/* Scan AArch64 instructions from eth_device->recv for adrp; ldr; cbnz; ...; blr.
+ * Returns the resolved runtime RX hook slot address, or 0 if not found. */
+BW_API uintptr_t bw_probe_rx_hook(const uint32_t *insns, size_t count, uintptr_t base);
 #endif
