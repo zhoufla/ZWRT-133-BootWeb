@@ -1,0 +1,18 @@
+{
+  "layout": "sk-d840n",
+  "compatible": "skyworth,sk-d840n",
+  "kernel_mib": [
+    34,
+    32
+  ],
+  "ubi_mib": [
+    [
+      2,
+      32
+    ],
+    [
+      92,
+      164
+    ]
+  ]
+}

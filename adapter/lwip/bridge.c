@@ -80,6 +80,7 @@ static err_t accept_callback(void *arg,struct tcp_pcb *pcb,err_t error) {
     tcp_arg(pcb,&net.streams[i]);tcp_recv(pcb,receive_callback);tcp_err(pcb,error_callback);
     tcp_nagle_disable(pcb);return ERR_OK;
 }
+int bw_dhcp_start(void);
 static int open_listener(void *unused,uint32_t address,uint16_t port) {
     ip4_addr_t ip,mask,gw;err_t error;struct tcp_pcb *pcb;(void)unused;
     if(net.initialized||address!=0xc0a80901u||port!=80||net.fault)return -1;
@@ -87,6 +88,7 @@ static int open_listener(void *unused,uint32_t address,uint16_t port) {
     lwip_init();IP4_ADDR(&ip,192,168,9,1);IP4_ADDR(&mask,255,255,255,0);IP4_ADDR(&gw,0,0,0,0);
     if(!netif_add(&net.iface,&ip,&mask,&gw,0,interface_init,ethernet_input))return -1;
     netif_set_default(&net.iface);netif_set_up(&net.iface);netif_set_link_up(&net.iface);
+    if(bw_dhcp_start())return -1;
     pcb=tcp_new_ip_type(IPADDR_TYPE_V4);if(!pcb)return -1;
     if(tcp_bind(pcb,IP4_ADDR_ANY,port)!=ERR_OK){tcp_abort(pcb);return -1;}
     net.listener=tcp_listen_with_backlog_and_err(pcb,STREAMS,&error);

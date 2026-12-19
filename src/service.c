@@ -39,6 +39,9 @@ static int reply(struct server *s,int fd,int status,const char *type,const void 
     if(h.overflow||transmit(s,fd,h.data,h.n))return -1;return transmit(s,fd,data,n);
 }
 static int enabled(struct server *s) {
+#ifndef BW_TEST_BASE
+    (void)s;return 0;
+#endif
     uint32_t caps=s->writer.capabilities;
     const struct bw_layout_info *li=bw_layout_info(s->task.layout);
     if(!li||(caps&BW_REQUIRED)!=BW_REQUIRED)return 0;
@@ -46,7 +49,7 @@ static int enabled(struct server *s) {
     {unsigned i;for(i=0;i<s->task.result.count;i++) {
         const struct bw_span *w=&s->task.result.writes[i];
         if(li->root_capacity&&w->offset==li->root_offset&&!(caps&BW_CAP_ROOT_WRITE))return 0;
-        if(li->update_mode==BW_UPDATE_INITRAMFS_STAGE&&w->offset==li->kernel_offset&&
+        if(li->layout!=0&&w->offset==li->kernel_offset&&
            !(caps&BW_CAP_KERNEL_WRITE))return 0;
     }}
     return s->task.result.kind!=BW_UBOOT||(caps&(BW_CAP_SERIAL_RESCUE|BW_CAP_BOOT_CONTAINER))==(BW_CAP_SERIAL_RESCUE|BW_CAP_BOOT_CONTAINER);
@@ -60,7 +63,7 @@ static void env_state(struct server *s,struct output *o) {
 }
 static void state(struct server *s,int fd,int code) {
     static const char *states[]={"idle","receiving","validating","ready","queued","writing","success","failed","cancelled"};
-    static const char *layouts[]={"f7005","sg350h"};
+    static const char *layouts[]={"f7005","sg350h","sk-d840n","sk-d847n"};
     struct output o;unsigned i;const struct bw_layout_info *li;bw_zero(&o,sizeof(o));
     /* Report the board selected at runtime from the layout table. */
     li=bw_layout_info(s->task.layout);
@@ -72,6 +75,7 @@ static void state(struct server *s,int fd,int code) {
         append(&o,"U-Boot 指纹不在已知白名单，继续刷机有风险，请自行判断");
     append(&o,"\",\"fingerprint_known\":");
     append(&o,s->base_known?"true":"false");
+    append(&o,s->base_known?",\"backup\":true":",\"backup\":false");
     append(&o,",\"base\":\"");append(&o,s->task.base);append(&o,"\",\"layout\":\"");append(&o,layouts[s->task.layout]);
     append(&o,"\",\"token\":\"");append(&o,s->task.token);append(&o,"\",\"state\":\"");append(&o,states[s->task.state]);
     append(&o,"\",\"id\":\"");number(&o,s->task.id);append(&o,"\",\"error\":\"");append(&o,s->task.error);
@@ -119,7 +123,24 @@ static void serve_one(struct server *s,int fast) {
     }
     if(fast||s->task.state==BW_QUEUED||s->task.state==BW_WRITING) {reject(s,fd,"task busy");goto close;}
     if(!bw_equal(r.token,s->task.token,65)) {reject(s,fd,"invalid request token");goto close;}
-    if(bw_string(r.path,"/api/upload")) {
+    if(!r.length && bw_equal(r.path,"/backup/",8)){
+        uint32_t id=s->task.layout,off=0,len=0;
+        if(bw_string(r.path,"/backup/boot"))len=id?2:3;
+        if(bw_string(r.path,"/backup/param")){off=id?72:5;len=id?4:2;}
+        if(bw_string(r.path,"/backup/wlan")&&id>=2){off=88;len=4;}
+        len<<=20;off<<=20;
+        if(!len||!s->base_known||s->task.state!=BW_IDLE||len>s->p->upload_capacity){
+            reject(s,fd,"backup unavailable");goto close;
+        }
+        for(uint32_t i=0;i<len;i+=BW_ERASE_SIZE){
+            s->p->poll(s->p->context);
+            if(s->p->nand.read(s->p->nand.context,off+i,s->p->upload+i,BW_ERASE_SIZE)){
+                bw_zero(s->p->upload,len);reject(s,fd,"backup read failed");goto close;
+            }
+        }
+        reply(s,fd,200,"application/octet-stream",s->p->upload,len);
+        bw_zero(s->p->upload,len);
+    } else if(bw_string(r.path,"/api/upload")) {
         if(bw_task_begin(&s->task,(size_t)r.length,++s->next_id)) {reject(s,fd,s->task.error);goto close;}
         deadline=s->p->milliseconds(s->p->context)+300000u;
         while(s->task.received<s->task.expected) {

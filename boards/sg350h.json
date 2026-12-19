@@ -1,0 +1,18 @@
+{
+  "layout": "sg350h",
+  "compatible": "star,sg350h",
+  "kernel_mib": [
+    34,
+    32
+  ],
+  "ubi_mib": [
+    [
+      2,
+      32
+    ],
+    [
+      76,
+      179
+    ]
+  ]
+}

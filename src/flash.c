@@ -19,9 +19,10 @@ struct region {uint32_t offset,size;};
  * stock parameter tags below 0x700000. Nothing there is writable through a
  * package. New models can extend this table. */
 static unsigned protected_regions(uint32_t layout,struct region r[4]) {
-    if(layout==BW_LAYOUT_SG350H) {
+    if(layout) {
         r[0].offset=0;r[0].size=0x200000;              /* boot + env */
         r[1].offset=0x4200000;r[1].size=0xa00000;      /* others + tags */
+        if(layout>=BW_LAYOUT_D840N){r[1].size=0x1a00000;return 2;}
         r[2].offset=0xff00000;r[2].size=0x100000;      /* GN25L95_datas */
         return 3;
     }
@@ -37,9 +38,9 @@ static int protected_hash(const struct bw_port *p,uint32_t layout,uint8_t *scrat
 /* The bad-block table can change after preflight. Always query the physical
  * byte offset immediately before an operation, and retain live discoveries so
  * erase/write/readback all use the same logical-to-physical mapping. */
-static int live_bad(const struct bw_port *p,uint32_t off,uint8_t *bad) {
+static int live_bad(const struct bw_port *p,uint32_t layout,uint32_t off,uint8_t *bad) {
     int b;
-    kick(p);b=p->is_bad(p->context,off);
+    kick(p);b=p->is_bad(p->context,bw_physical(layout,off,BW_ERASE_SIZE));
     if(b<0||b>1)return -1;
     if(b)bad[off/BW_ERASE_SIZE]=1;
     return b;
@@ -55,6 +56,11 @@ static int allowed(const struct bw_span *s,uint32_t off,uint32_t n,const struct 
     struct region r[4];unsigned i,count;
     if(!n||off<s->offset||off>s->offset+s->capacity||n>s->offset+s->capacity-off)return 0;
     /* Defense in depth, independent of the validated target table. */
+    if(off>=BW_FLASH_SIZE){
+        if(s->offset!=li->root_offset||s->capacity!=li->root_capacity)return 0;
+        if(n==s->capacity)return 1; /* each block checked before mutation */
+        off=bw_physical(li->layout,off,n);
+    }
     if(off<li->write_floor||(uint64_t)off+n>BW_FLASH_SIZE)return 0;
     count=protected_regions(li->layout,r);
     for(i=0;i<count;i++)
@@ -64,12 +70,15 @@ static int allowed(const struct bw_span *s,uint32_t off,uint32_t n,const struct 
 int bw_execute(const void *v,size_t n,const char *base,uint32_t layout,const struct bw_port *p,
                void *work,size_t work_bytes,void *ubi_work,size_t ubi_work_bytes,
                char error[BW_ERROR_SIZE]) {
-    const uint8_t *data=v;uint8_t *scratch=work,bad[BW_FLASH_SIZE/BW_ERASE_SIZE];
+    const uint8_t *data=v;uint8_t *scratch=work,bad[2*BW_FLASH_SIZE/BW_ERASE_SIZE];
     struct bw_result r;char before[4][65]={{0}},after[4][65]={{0}},actual[65];
     char generated_sha[65]={0};struct bw_ubi_plan ubi_plan;unsigned i;
     const struct bw_layout_info *li=bw_layout_info(layout);
     (void)ubi_work;(void)ubi_work_bytes;
     if(!error)return -1;error[0]=0;
+#ifndef BW_TEST_BASE
+    return bw_fail(error,"offline release: hardware writes locked");
+#endif
     if(!p||!scratch||work_bytes<BW_ERASE_SIZE||!p->is_bad||!p->read||!p->erase||!p->write_page)
         return bw_fail(error,"incomplete verified NAND adapter/scratch");
     if((p->capabilities&BW_REQUIRED)!=BW_REQUIRED)return bw_fail(error,"RAM/network/ECC/backup evidence gates are locked");
@@ -104,12 +113,12 @@ int bw_execute(const void *v,size_t n,const char *base,uint32_t layout,const str
         if(li->root_capacity&&s->offset==li->root_offset&&!(p->capabilities&BW_CAP_ROOT_WRITE))
             return bw_fail(error,"root partition writes are disabled for this phase");
         /* FULL mode's kernel span is covered by BW_CAP_ROOT_WRITE. */
-        if(li->update_mode==BW_UPDATE_INITRAMFS_STAGE&&s->offset==li->kernel_offset&&
+        if(layout!=BW_LAYOUT_F7005&&s->offset==li->kernel_offset&&
            !(p->capabilities&BW_CAP_KERNEL_WRITE))
             return bw_fail(error,"kernel1 writes are disabled for this phase");
         if(!allowed(s,s->offset,s->capacity,li))return bw_fail(error,"protected/overflowing target rejected");
         for(off=s->offset;off<s->offset+s->capacity;off+=BW_ERASE_SIZE) {
-            int b;kick(p);b=p->is_bad(p->context,off);
+            int b;kick(p);b=p->is_bad(p->context,bw_physical(layout,off,BW_ERASE_SIZE));
             if(b<0||b>1)return bw_fail(error,"bad-block query failed");
             bad[off/BW_ERASE_SIZE]=(uint8_t)b;if(!b)available+=BW_ERASE_SIZE;
         }
@@ -121,13 +130,13 @@ int bw_execute(const void *v,size_t n,const char *base,uint32_t layout,const str
         const char *expect=s->sha256;
         progress(p,"erase",0,s->capacity);
         for(off=s->offset;off<s->offset+s->capacity;off+=BW_ERASE_SIZE) {
-            int b=live_bad(p,off,bad);
+            int b=live_bad(p,layout,off,bad);
             if(b<0) {bw_fail(error,"bad-block query failed before erase");goto audit;}
             if(!b) {
-                if(!allowed(s,off,BW_ERASE_SIZE,li)||p->erase(p->context,off)) {
+                if(!allowed(s,off,BW_ERASE_SIZE,li)||p->erase(p->context,bw_physical(layout,off,BW_ERASE_SIZE))) {
                     /* A failed erase is NOT proof of a bad block. Skip it only
                      * if a fresh driver query now reports it as bad. */
-                    b=live_bad(p,off,bad);
+                    b=live_bad(p,layout,off,bad);
                     if(b<0) {bw_fail(error,"bad-block query failed after erase error");goto audit;}
                     if(!b) {bw_fail(error,"NAND erase failed; block is not marked bad");goto audit;}
                 }
@@ -140,7 +149,7 @@ int bw_execute(const void *v,size_t n,const char *base,uint32_t layout,const str
         progress(p,"write",0,(uint32_t)s->length);
         if(stream)bw_hash_init(&h); /* expected digest of the generated stream */
         for(off=s->offset;off<s->offset+s->capacity&&done<s->length;off+=BW_ERASE_SIZE) {
-            int b=live_bad(p,off,bad);
+            int b=live_bad(p,layout,off,bad);
             if(b<0) {bw_fail(error,"bad-block query failed before write");goto audit;}
             if(b) {
                 if(!enough_good_blocks(s,bad,done)) {
@@ -161,7 +170,7 @@ int bw_execute(const void *v,size_t n,const char *base,uint32_t layout,const str
                     bw_copy(scratch,data+s->data_offset+done,z);src=scratch;
                 }
                 kick(p);
-                if(!allowed(s,off+page,BW_PAGE_SIZE,li)||p->write_page(p->context,off+page,src)) {
+                if(!allowed(s,off+page,BW_PAGE_SIZE,li)||p->write_page(p->context,bw_physical(layout,off+page,BW_PAGE_SIZE),src)) {
                     bw_fail(error,"NAND page write failed; manual recovery required");goto audit;
                 }
                 done+=z;
@@ -173,7 +182,7 @@ int bw_execute(const void *v,size_t n,const char *base,uint32_t layout,const str
         for(off=s->offset;off<s->offset+s->capacity&&done<s->length;off+=BW_ERASE_SIZE) {
             size_t z=(size_t)s->length-done;if(z>BW_ERASE_SIZE)z=BW_ERASE_SIZE;
             if(bad[off/BW_ERASE_SIZE])continue;kick(p);
-            if(p->read(p->context,off,scratch,z)) {bw_fail(error,"NAND readback/ECC failed");goto audit;}
+            if(p->read(p->context,bw_physical(layout,off,z),scratch,z)) {bw_fail(error,"NAND readback/ECC failed");goto audit;}
             bw_hash_add(&h,scratch,z);done+=z;
             progress(p,"verify",(uint32_t)done,(uint32_t)s->length);
         }

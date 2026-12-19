@@ -8,3 +8,4 @@ reports/local/
 *.id2
 *.nam
 *.til
+dist/

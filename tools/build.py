@@ -12,13 +12,13 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = [ROOT / "src" / (name + ".c") for name in
-           ("hash", "json", "fdt", "layout", "package", "ubi", "flash", "env", "task", "http", "entry_gate")]
+           ("uboot_probe", "mtd_concat", "hash", "json", "fdt", "layout", "package", "ubi", "flash", "env", "task", "http", "entry_gate")]
 def lwip_sources(path):
     core = [path / ("core/" + x + ".c") for x in
             ("init", "def", "inet_chksum", "ip", "mem", "memp", "netif", "pbuf",
-             "stats", "sys", "tcp", "tcp_in", "tcp_out", "timeouts")]
+             "stats", "sys", "tcp", "tcp_in", "tcp_out", "udp", "timeouts")]
     return (core + [path / ("core/ipv4/" + x + ".c") for x in ("etharp", "icmp", "ip4", "ip4_addr")]
-            + [path / "netif/ethernet.c", ROOT / "adapter/lwip/bridge.c"])
+            + [path / "netif/ethernet.c", ROOT / "adapter/lwip/bridge.c", ROOT / "adapter/lwip/dhcpd.c"])
 
 
 def main():
@@ -27,14 +27,14 @@ def main():
                    else ROOT / ".build/toolchain/zig-x86_64-linux-0.14.1/zig")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--zig", type=Path, default=default_zig)
-    parser.add_argument("--board", choices=("f7005", "sg350h"), default="f7005",
+    parser.add_argument("--board", choices=("f7005", "sg350h","sk-d840n","sk-d847n"), default="f7005",
                         help="select native adapter constants/output name")
     parser.add_argument("--host-only", action="store_true")
     parser.add_argument("--test-core", action="store_true", help="also build isolated synthetic-NAND test DLL")
     parser.add_argument("--test-net", action="store_true", help="also build the in-memory Ethernet/TCP test DLL")
     parser.add_argument("--test-service", action="store_true", help="also build the isolated native HTTP service test DLL")
     parser.add_argument("--ubsan", action="store_true", help="trap undefined behavior in HOST libraries only")
-    parser.add_argument("--lwip-dir", type=Path, default=ROOT / ".build/deps/lwip-2.2.0/src",
+    parser.add_argument("--lwip-dir", type=Path, default=ROOT / "third_party/lwip/src",
                         help="pinned BSD lwIP source tree only; no foreign board drivers are used")
     parser.add_argument("--vendor-ram", action="store_true",
                         help="link the gate-locked read-only attach (BW_VENDOR_RAM_ENABLE=1); "
@@ -54,8 +54,8 @@ def main():
                              "only an already-erased block "
                              "(BW_F7005_WRITE_TEST=1; requires --vendor-ram)")
     args = parser.parse_args()
-    if args.vendor_write:
-        args.vendor_ram = True
+    if args.vendor_write or args.f7005_write_test or args.vendor_ram:
+        parser.error("offline release: hardware adapters disabled")
     if args.f7005_write_test and not args.vendor_ram:
         parser.error("--f7005-write-test requires --vendor-ram")
     if args.f7005_write_test and args.board != "f7005":
@@ -65,6 +65,8 @@ def main():
         parser.error("provide --zig; no compiler was found")
     build = ROOT / ".build"
     build.mkdir(exist_ok=True)
+    from boards import generate
+    generate(build)
     flags = ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-builtin",
              "-I" + str(ROOT / "include"), "-I" + str(ROOT / "src"), "-I" + str(build)]
     suffix = ".dll" if sys.platform == "win32" else ".so"
@@ -106,25 +108,9 @@ def main():
                         str(ROOT / "src/hash.c"), "-shared", *([] if sys.platform == "win32" else ["-fPIC"]),
                         "-o", str(build / ("bootweb-net-test" + suffix))], check=True)
     if not args.host_only:
-        prefix = "bootweb-sg350h" if args.board == "sg350h" else "bootweb"
-        if args.vendor_ram:
-            define = ["-DBW_VENDOR_RAM_ENABLE=1",
-                      '-DBW_BASE_F7005="' + args.f7005_base + '"',
-                      '-DBW_BASE_SG350H="' + args.sg350h_base + '"']
-            if args.board == "sg350h":
-                define.append("-DBW_SG350H=1")
-            if args.vendor_write:
-                define.append("-DBW_VENDOR_WRITE_ENABLE=1")
-                name = prefix + "-write"
-            else:
-                name = prefix + "-ram"
-            if args.f7005_write_test:
-                define.append("-DBW_F7005_WRITE_TEST=1")
-                name += "-wtest"
-            attach = [str(ROOT / "adapter/vendor_ram.c"), *define]
-        else:
-            attach = [str(ROOT / "adapter/vendor_unverified.c")]
-            name = prefix + "-unadapted"
+        from boards import NAMES
+        name = "offline-" + args.board
+        attach = [str(ROOT / "adapter/vendor_unverified.c"), "-DBW_OFFLINE_BOARD="+str(NAMES.index(args.board))]
         elf = build / (name + ".elf")
         link = ["-Wl,-T," + str(ROOT / "adapter/standalone.ld"), "-Wl,-e,bootweb_standalone"]
         subprocess.run([str(zig), "cc", *flags, "-target", "aarch64-freestanding-none",
@@ -132,22 +118,11 @@ def main():
                         "-I" + str(ROOT / "adapter/lwip"), "-I" + str(lwip / "include"),
                         *map(str, net_sources),
                         *map(str, SOURCES), str(ROOT / "src/service.c"),
-                        *attach, str(ROOT / "adapter/entry.c"),
+                        *attach, str(ROOT / "adapter/offline_entry.c"),
                         *link, "-o", str(elf)], check=True)
         subprocess.run([str(zig), "objcopy", "--output-target", "binary", str(elf),
                         str(build / (name + ".bin"))], check=True)
-    if args.vendor_write:
-        print("Built C core. WRITE build: erase/page-write/reset are live for root+kernel; "
-              "u-boot/env/bootweb/parameter tags stay locked. No device was contacted.")
-    elif args.f7005_write_test:
-        print("Built C core. F7005 WRITE TEST build: erase/_write_oob run once on an "
-              "already-erased block in 0xb00000..0xf00000, then the block is erased again. "
-              "No other partition is written.")
-    elif args.vendor_ram:
-        print("Built C core. RAM read-only build: writes/reset stay -1. No device was contacted.")
-    else:
-        print("Built C core. Native output is UNADAPTED / NOT FLASHABLE; no device was contacted.")
-
+    print("Offline build complete. Hardware adapter locked.")
 
 if __name__ == "__main__":
     main()

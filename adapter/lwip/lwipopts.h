@@ -9,7 +9,8 @@
 #define LWIP_ETHERNET 1
 #define LWIP_ICMP 1
 #define LWIP_RAW 0
-#define LWIP_UDP 0
+#define LWIP_UDP 1
+#define LWIP_IP_ACCEPT_UDP_PORT(port) ((port)==PP_NTOHS(67))
 #define LWIP_TCP 1
 #define LWIP_DNS 0
 #define LWIP_DHCP 0

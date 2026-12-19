@@ -1,0 +1,35 @@
+Offline build complete. Hardware adapter locked.
+zwrt-bootweb-f7005mv3.img 116602
+Offline build complete. Hardware adapter locked.
+zwrt-bootweb-sg350h.img 116618
+Offline build complete. Hardware adapter locked.
+zwrt-bootweb-sk-d840n.img 116618
+Offline build complete. Hardware adapter locked.
+zwrt-bootweb-sk-d847n.img 116618
+..........................................................................
+----------------------------------------------------------------------
+Ran 74 tests in 16.437s
+
+OK
+sk-d840n b02b22d0f9099af45fdecc8889f77b6fac19371c4d63f5fcbe5064f69ad7b375 tail blank: True
+sk-d847n 07c479fd3a713cbcdb60cc22f808bb14b459f5ffbb0674bfa98600dd37e9e660 tail blank: True
+sk-d847n 07c479fd3a713cbcdb60cc22f808bb14b459f5ffbb0674bfa98600dd37e9e660 tail blank: True
+sg350h cc2a4e861c69d621592aaed5315c329edd4e13818a5c7841d198081b8fab3f3f tail blank: True
+sg350h 11076f1d21a6fb259df8e153a1e97e9de07967bfdc64c16945f637413df97a2f tail blank: True
+Offline build complete. Hardware adapter locked.
+f7005 reproduce OK
+Offline build complete. Hardware adapter locked.
+sg350h reproduce OK
+Offline build complete. Hardware adapter locked.
+sk-d840n reproduce OK
+Offline build complete. Hardware adapter locked.
+sk-d847n reproduce OK
+zwrt-bootweb-f7005mv3.img: OK
+zwrt-bootweb-sg350h.img: OK
+zwrt-bootweb-sk-d840n.img: OK
+zwrt-bootweb-sk-d847n.img: OK
+f7005 zwrt-f7005mv3-sysupgrade.bin HTTP + RAM readback OK
+sg350h ZWRT-Beta-1.4.0-immortalwrt-zte-zx279133-star_sg350h-squashfs-sysupgrade.bin HTTP + RAM readback OK
+sk-d840n zwrt-zte-zx279133-skyworth_sk-d840n-squashfs-sysupgrade.bin HTTP + RAM readback OK
+sk-d847n zwrt-zte-zx279133-skyworth_sk-d847n-squashfs-sysupgrade.bin HTTP + RAM readback OK
+sg350h immortalwrt-zte-zx279133-star_sg350h-squashfs-sysupgrade.bin HTTP + RAM readback OK

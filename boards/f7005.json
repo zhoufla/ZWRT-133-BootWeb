@@ -1,0 +1,14 @@
+{
+  "layout": "f7005",
+  "compatible": "zte,f7005mv3",
+  "kernel_mib": [
+    7,
+    16
+  ],
+  "ubi_mib": [
+    [
+      23,
+      233
+    ]
+  ]
+}

@@ -1,0 +1,19 @@
+name: Offline BootWeb
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/get-zig.sh
+      - run: python3 tools/release.py
+      - run: cd dist && sha256sum -c SHA256SUMS
+      - run: |
+          for name in f7005 sg350h sk-d840n sk-d847n; do
+            file=".build/offline-$name.bin"
+            cp "$file" "$file.prev"
+            python3 tools/build.py --board "$name"
+            cmp "$file" "$file.prev"
+          done

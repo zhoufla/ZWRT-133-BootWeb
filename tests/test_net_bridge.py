@@ -65,6 +65,27 @@ class NetTests(unittest.TestCase):
         self.assertEqual(lib.bw_lwip_bind(C.byref(platform), C.byref(ethernet)), 0)
         self.assertEqual(platform.nand.capabilities, 0)
         self.assertEqual(platform.listen(None, 0xc0a80901, 80), 0)
+        def dhcp(options):
+            body = bytearray(240)
+            body[:8] = bytes.fromhex('0101060012345678')
+            body[28:34] = pc
+            body[236:] = bytes.fromhex('63825363')
+            body.extend(bytes(options))
+            udp = struct.pack('!HHHH',68,67,8+len(body),0)+body
+            ip = struct.pack('!BBHHHBBHII',69,0,20+len(udp),0,0,64,17,0,0,0xffffffff)
+            ip = ip[:10]+struct.pack('!H',checksum(ip))+ip[12:]
+            outgoing.clear()
+            incoming.append(bytes([255])*6+pc+bytes([8,0])+ip+udp)
+            platform.poll(None)
+            return [f[42:] for f in outgoing if f[34:38]==bytes([0,67,0,68])]
+        self.assertEqual(dhcp([53,1,1,50,4,1,2]),[])
+        offer, = dhcp([53,1,1,255])
+        self.assertEqual(offer[16:20],devip[:3]+bytes([100]))
+        self.assertEqual(offer[242],2)
+        self.assertEqual(dhcp([53,1,3,54,4,192,168,9,2,255]),[])
+        ack, = dhcp([53,1,3,54,4,*devip,50,4,*offer[16:20],255])
+        self.assertEqual(ack[242],5)
+        self.assertEqual(ack[4:8],bytes.fromhex('12345678'))
         # ARP request and response. Frames never leave Python memory.
         arp = struct.pack("!HHBBH", 1, 0x800, 6, 4, 1) + pc + pcip + bytes(6) + devip
         incoming.append(b"\xff" * 6 + pc + b"\x08\x06" + arp)

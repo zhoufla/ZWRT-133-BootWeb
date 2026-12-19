@@ -19,6 +19,8 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from host.core import Core, LAYOUTS, MAX_UPLOAD, ROOT, STATES, Task, ValidationError
 from host.simulator import SparseNand
+from tools.replay import seed
+from tools.boards import profiles
 
 
 class Demo(socketserver.ThreadingTCPServer):
@@ -41,7 +43,7 @@ class Demo(socketserver.ThreadingTCPServer):
         if boot is not None:
             if len(boot) != 0x200000 or hashlib.sha256(boot[0:0x20000]).hexdigest() != self.base:
                 raise ValidationError("simulation seed is not the known F7005 boot base")
-            self.nand = SparseNand(boot, progress=self.progress)
+            self.nand = SparseNand(boot, progress=self.progress, layout=layout, capabilities=0x1ff)
         self.initialize()
         super().__init__(("127.0.0.1", port), Handler)
 
@@ -74,7 +76,7 @@ class Demo(socketserver.ThreadingTCPServer):
     def state(self):
         with self.lock:
             state = STATES[self.task.state]
-            return {"board": "zte_f7005mv3", "base": self.base, "layout": self.layout,
+            return {"board": profiles()[LAYOUTS[self.layout]]["compatible"].replace(",", "_"), "upload_capacity": MAX_UPLOAD, "backup": self.nand is not None, "base": self.base, "layout": self.layout,
                     "mode": "电脑内存模拟" if self.nand else "电脑校验预览（写入锁定）",
                     "notice": "仅本机演示：不会连接设备，不会读写真实 Flash；未完成实机验收。",
                     "token": self.token, "state": state, "id": str(self.task.id),
@@ -141,6 +143,16 @@ class Handler(socketserver.StreamRequestHandler):
                 raise ValidationError("GET route not allowed")
             if not secrets.compare_digest(request.token.decode(), server.token):
                 raise ValidationError("invalid token")
+            if path.startswith("/backup/") and server.nand and not request.length:
+                index = LAYOUTS[server.layout]
+                regions = {"boot": (0, 2 if index else 3), "param": (72,4) if index else (5,2)}
+                if index >= 2:
+                    regions["wlan"] = (88,4)
+                part = path[8:]
+                if part not in regions:
+                    raise ValidationError("unknown partition")
+                off, length = regions[part]
+                return self.reply(200,server.nand.read(off<<20,length<<20),"application/octet-stream")
             if path == "/api/upload":
                 with server.lock:
                     if server.task.state != 0 or server.upload_active:
@@ -207,14 +219,15 @@ def main():
     parser.add_argument("--simulate-writes", action="store_true")
     parser.add_argument("--base-boot", type=Path)
     args = parser.parse_args()
-    if args.simulate_writes and not args.base_boot:
-        parser.error("--simulate-writes requires --base-boot; all writes remain in RAM on this PC")
+
     if args.base_boot and not args.simulate_writes:
         parser.error("--base-boot is only used with --simulate-writes")
     if not 0 <= args.port <= 65535:
         parser.error("invalid listener port")
     boot = args.base_boot.read_bytes() if args.base_boot else None
-    with Demo(args.port, boot=boot, layout=args.layout) as server:
+    if args.simulate_writes and not args.base_boot:
+        boot = seed(args.layout)
+    with Demo(args.port, boot=boot, layout=args.layout, core=Core(testing=not args.base_boot)) as server:
         print(f"Local demo http://127.0.0.1:{server.server_address[1]} — no real-device backend", flush=True)
         try:
             server.serve_forever(poll_interval=0.2)

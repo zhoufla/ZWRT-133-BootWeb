@@ -105,7 +105,7 @@ class ValidatorTests(unittest.TestCase):
                 self.reject(system(p), "FDT")
         # Layout 1 is SG350H and has its own package/DTB gates; every id
         # outside the compiled table fails closed.
-        for layout in (2, 3, 4, 5, 0xffffffff):
+        for layout in (4, 5, 6, 7, 0xffffffff):
             rc, message = self.raw(system(), layout)
             self.assertNotEqual(rc, 0, layout)
             self.assertIn("unsupported partition layout id", message)

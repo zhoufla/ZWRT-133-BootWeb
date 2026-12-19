@@ -54,7 +54,7 @@
 /* Counts below are DT nodes, not just writable partitions: F7005 has 5 usable
  * partitions plus the optional "whole flash" aggregate node. SG350H has 7.
  * New models append an enum value and a matching table entry. */
-enum bw_layout { BW_LAYOUT_F7005 = 0, BW_LAYOUT_SG350H = 1, BW_LAYOUT_COUNT = 2 };
+enum bw_layout { BW_LAYOUT_F7005 = 0, BW_LAYOUT_SG350H = 1, BW_LAYOUT_D840N = 2, BW_LAYOUT_D847N = 3, BW_LAYOUT_COUNT = 4 };
 enum bw_update_mode { BW_UPDATE_FULL = 0, BW_UPDATE_INITRAMFS_STAGE = 1 };
 enum bw_pkg_mode { BW_PKG_SYSUPGRADE_UBI = 0, BW_PKG_INITRAMFS_SLOT = 1 };
 /* Per-layout platform constants. The installed-code fingerprint is the first
@@ -134,6 +134,7 @@ struct bw_port {
     void (*progress)(void *, const char *phase, uint32_t done, uint32_t total);
 };
 
+BW_API int bw_snapshot_matches(uint32_t layout,const void *data,size_t n);
 BW_API void bw_sha256(const void *, size_t, char out[65]);
 BW_API const char *bw_base_hash(void);
 BW_API int bw_test_build(void);

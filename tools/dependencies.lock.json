@@ -8,15 +8,35 @@
     "linux_executable_sha256": "9df4f1d2eaa7c6ee7649d0e13853ad40deed5d94e643e9ff2a2bab52ffd9feee"
   },
   "lwip": {
+    "name": "lwIP",
     "version": "2.2.0",
-    "source": "pbs05/uboot-an758x:lib/lwip/lwip",
-    "source_commit": "4b91e112c345b8a4ad4f954775f3f4955f2cafb2",
-    "source_tree": "2301a79d9cdd158bd8ae42bb2ded9483ff0655ee",
-    "git_archive_sha256": "f6b070c3c43e6ce816aa0746e19b46cd0354c80d0cbf2fff2a39deab882c736a",
-    "source_and_headers_sha256": "a0745184761ef4eedcc8d52d411fdadcbab772c1c5a7e507ccfb43a224b63284",
+    "license": "BSD-3-Clause",
+    "vendor_hardware_drivers_linked": false,
     "license_sha256": "ef4aac92e05e87cd1cdc140870ed52206ba03d4a7fe46c1e11d7ffa6c87d252b",
-    "hash_algorithm": "SHA256 of sorted compact JSON mapping selected source + all include headers to file SHA256",
-    "hashed_file_count": 181,
-    "hardware_drivers": "none"
+    "source_and_headers_sha256": "a1235b125bb14640314fe6e4460ce3ee4f931fadd336258c54dedd2bc29078e2",
+    "hashed_file_count": 182,
+    "linked_sources": [
+      "core/init.c",
+      "core/def.c",
+      "core/inet_chksum.c",
+      "core/ip.c",
+      "core/mem.c",
+      "core/memp.c",
+      "core/netif.c",
+      "core/pbuf.c",
+      "core/stats.c",
+      "core/sys.c",
+      "core/tcp.c",
+      "core/tcp_in.c",
+      "core/tcp_out.c",
+      "core/udp.c",
+      "core/timeouts.c",
+      "core/ipv4/etharp.c",
+      "core/ipv4/icmp.c",
+      "core/ipv4/ip4.c",
+      "core/ipv4/ip4_addr.c",
+      "netif/ethernet.c"
+    ],
+    "source": "local ZWRT U-Boot 2025.10 lib/lwip/lwip"
   }
 }

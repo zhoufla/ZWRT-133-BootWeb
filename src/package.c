@@ -131,7 +131,7 @@ static int fit_initramfs_validate(const uint8_t *p,size_t n,const struct bw_layo
     if(bw_fdt_layout(dtb,dtb_len,li->layout,error))return -1;
     bw_zero(&r,sizeof(r));r.kind=BW_SYSTEM;r.layout=li->layout;r.package_bytes=n;
     m.off=0;m.len=n;
-    span(&r.writes[0],p,m,li->root_name,li->kernel_offset,li->kernel_capacity);
+    span(&r.writes[0],p,m,"kernel1",li->kernel_offset,li->kernel_capacity);
     r.count=1;
     bw_sha256(p,n,r.package_sha256);
     bw_copy(out,&r,sizeof(r));return 0;
@@ -163,7 +163,7 @@ static int slot_validate(const uint8_t *p,size_t n,const struct bw_layout_info *
     if(bw_fdt_layout(dtb,dtb_len,li->layout,error))return -1;
     bw_zero(&r,sizeof(r));r.kind=BW_SYSTEM;r.layout=li->layout;r.package_bytes=n;
     m.off=0;m.len=n;
-    span(&r.writes[0],p,m,li->root_name,li->kernel_offset,li->kernel_capacity);
+    span(&r.writes[0],p,m,"kernel1",li->kernel_offset,li->kernel_capacity);
     r.count=1;
     bw_sha256(p,n,r.package_sha256);
     bw_copy(out,&r,sizeof(r));return 0;
@@ -179,7 +179,7 @@ static int validate(const void *v,size_t n,const char *base,uint32_t layout,stru
     if(check_base&&(!base||!bw_hex64(base)||!li->base_sha256[0]||!bw_string(base,li->base_sha256)))
         return bw_fail(error,"unknown/unadapted installed U-Boot code base");
     if(n<1536||n>BW_MAX_UPLOAD)return bw_fail(error,"upload length outside fixed limits");
-    if(li->pkg_mode==BW_PKG_INITRAMFS_SLOT) {
+    if(layout && !bw_equal(p,"sysupgrade-",11)) {
         if(n>=4&&bw_be32(p)==0xd00dfeed)return fit_initramfs_validate(p,n,li,out,error);
         return slot_validate(p,n,li,out,error);
     }
@@ -207,8 +207,13 @@ static int validate(const void *v,size_t n,const char *base,uint32_t layout,stru
         r.root_generated=root_sqfs?1u:0u;
         r.root_source_offset=m[3].off;
         r.root_source_length=m[3].len;
-        if(m[1].len>0x1000000||m[3].len>li->root_capacity)
+        if(m[1].len>li->kernel_max||m[3].len>li->root_capacity)
             return bw_fail(error,"image exceeds fixed partition capacity");
+        if(layout) {
+            struct bw_result checked;
+            if(m[2].len)return bw_fail(error,"zxboot requires embedded DTB");
+            if(slot_validate(p+m[1].off,m[1].len,li,&checked,error))return -1;
+        } else {
         if(kernel(p+m[1].off,m[1].len,error))return -1;
         if(!m[2].len) {
             /* Stock sysupgrade-tar.sh carries kernel+root only. For a FIT the
@@ -221,11 +226,12 @@ static int validate(const void *v,size_t n,const char *base,uint32_t layout,stru
             m[2].off=(size_t)(dtb-p);m[2].len=dtb_len;
         }
         if(bw_fdt_layout(p+m[2].off,m[2].len,layout,error))return -1;
+        }
         /* No on-flash DTB slot: the DTB member (or the FIT's flat_dt image) is
          * only the layout gate. Writes are root (whole 233 MiB ubi partition)
          * and kernel (16 MiB @0x700000). */
         span(&r.writes[0],p,m[3],li->root_name,li->root_offset,li->root_capacity);
-        span(&r.writes[1],p,m[1],"kernel",li->kernel_offset,li->kernel_capacity);r.count=2;
+        span(&r.writes[1],p,m[1],layout?"kernel1":"kernel",li->kernel_offset,li->kernel_capacity);r.count=2;
         if(r.root_generated) {
             /* Show the real write size in the confirmation plan; the UBI
              * stream itself is built at execute time. */
