@@ -1,14 +1,65 @@
 {
   "layout": "f7005",
   "compatible": "zte,f7005mv3",
-  "kernel_mib": [
-    7,
-    16
+  "id": 0,
+  "fit_config": "config-1",
+  "aliases": [],
+  "env_kib": [
+    2560,
+    128
   ],
-  "ubi_mib": [
-    [
-      23,
-      233
-    ]
+  "slot_kib": [
+    4864,
+    256
+  ],
+  "reset": {
+    "gpio": 4,
+    "pinmux": 3,
+    "active_low": true
+  },
+  "phy": {
+    "clause": 45,
+    "addr": 1
+  },
+  "network": {
+    "address": "192.168.9.1",
+    "lease_seconds": 3600,
+    "router": false
+  },
+  "concat_modes": [],
+  "partitions": [
+    {
+      "label": "u-boot",
+      "start_mib": 0,
+      "size_mib": 3,
+      "readonly": true,
+      "backup": "boot"
+    },
+    {
+      "label": "others",
+      "start_mib": 3,
+      "size_mib": 2,
+      "readonly": true,
+      "backup": "others"
+    },
+    {
+      "label": "parameter tags",
+      "start_mib": 5,
+      "size_mib": 2,
+      "readonly": true,
+      "backup": "param"
+    },
+    {
+      "label": "kernel",
+      "start_mib": 7,
+      "size_mib": 16,
+      "readonly": false
+    },
+    {
+      "label": "ubi",
+      "start_mib": 23,
+      "size_mib": 233,
+      "readonly": false
+    }
   ]
 }

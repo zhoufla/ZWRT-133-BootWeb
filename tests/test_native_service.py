@@ -147,6 +147,20 @@ class NativeServiceTests(unittest.TestCase):
             raise RuntimeError("refusing a non-synthetic native service test library")
         cls.lib.bw_serve.argtypes, cls.lib.bw_serve.restype = [C.POINTER(Platform)], C.c_int
 
+    def test_backup_preserves_offsets_or_rejects_bad_block(self):
+        for bad in (False,True):
+            transport=MemoryHTTP(self.lib)
+            if bad:transport.nand.bad.add(0x320000)
+            transport.add("POST","/backup/others")
+            transport.add("POST","/backup/kernel")
+            self.assertEqual(transport.run(),0)
+            first,second=transport.responses
+            self.assertEqual(first['status'],409 if bad else 200)
+            if bad:self.assertIn('bad',first['body']['error'])
+            else:self.assertEqual(first['body'],b'\xff'*2097152)
+            self.assertEqual(second['status'],409)
+            self.assertEqual(transport.nand.events,[])
+
     def test_page_locked_upload_origin_and_truncated_body(self):
         transport = MemoryHTTP(self.lib)
         data = system()
@@ -165,8 +179,8 @@ class NativeServiceTests(unittest.TestCase):
         responses = transport.responses
         self.assertEqual(responses[0]["body"], (ROOT / "web/index.html").read_bytes())
         self.assertIn(b"frame-ancestors 'none'", responses[0]["headers"][b"Content-Security-Policy"])
-        self.assertEqual(responses[1]["status"], 200)
-        self.assertEqual(responses[2]["status"], 200)
+        self.assertEqual(responses[1]["status"], 409)
+        self.assertEqual(responses[2]["status"], 409)
         self.assertEqual(responses[3]["status"], 409)
         self.assertEqual(responses[5]["body"]["state"], "failed")
         self.assertIn("truncated", responses[5]["body"]["error"])

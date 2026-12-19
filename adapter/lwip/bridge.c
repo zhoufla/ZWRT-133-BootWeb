@@ -4,6 +4,7 @@
  */
 #include "net_bridge.h"
 #include "internal.h"
+#include "network.inc"
 #include "lwip/init.h"
 #include "lwip/netif.h"
 #include "lwip/tcp.h"
@@ -83,9 +84,9 @@ static err_t accept_callback(void *arg,struct tcp_pcb *pcb,err_t error) {
 int bw_dhcp_start(void);
 static int open_listener(void *unused,uint32_t address,uint16_t port) {
     ip4_addr_t ip,mask,gw;err_t error;struct tcp_pcb *pcb;(void)unused;
-    if(net.initialized||address!=0xc0a80901u||port!=80||net.fault)return -1;
+    if(net.initialized||address!=BW_IPV4||port!=80||net.fault)return -1;
     if(net.eth.start(net.eth.context)<0)return -1;
-    lwip_init();IP4_ADDR(&ip,192,168,9,1);IP4_ADDR(&mask,255,255,255,0);IP4_ADDR(&gw,0,0,0,0);
+    lwip_init();ip.addr=lwip_htonl(BW_IPV4);IP4_ADDR(&mask,255,255,255,0);IP4_ADDR(&gw,0,0,0,0);
     if(!netif_add(&net.iface,&ip,&mask,&gw,0,interface_init,ethernet_input))return -1;
     netif_set_default(&net.iface);netif_set_up(&net.iface);netif_set_link_up(&net.iface);
     if(bw_dhcp_start())return -1;

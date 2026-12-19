@@ -129,6 +129,29 @@ def fdt_f7005(*, board="zte,f7005mv3", bootargs=None, changes=None,
     tree = node("", {"compatible": board.encode() + b"\0zte,zx279133\0"},
                 [node("aliases", aliases), node("chosen", chosen),
                  node("flash", {}, [table])])
+    if board in ('star,sg350h','skyworth,sk-d840n','skyworth,sk-d847n'):
+        from tools.boards import profiles
+        profile,=[p for p in profiles() if p['compatible']==board]
+        def cells(*values):
+            return struct.pack('>'+'I'*len(values),*values)
+        def partitions(nodes):
+            return node('partitions',{'compatible':b'fixed-partitions\0','#address-cells':cells(1),'#size-cells':cells(1)},nodes)
+        nodes=[]
+        for mode in profile['concat_modes']:
+            parts=[]
+            for part in profile['partitions']:
+                name=part['label']
+                off,size=part['start_mib']<<20,part['size_mib']<<20
+                fields={'label':name.encode()+b'\0','reg':cells(off,size)}
+                if part['readonly']:fields['read-only']=b''
+                if name.startswith('ubiconcat'):fields['phandle']=cells(mode*2+int(name[-1]))
+                parts.append(node('partition@%x'%off,fields))
+            match={'zte,boot-mode-mask':cells(3),'zte,boot-mode-match':cells(mode)}
+            nodes.append(node('flash%d'%mode,match,[partitions(parts)]))
+            size=sum(b for a,b in profile['ubi_mib'])<<20
+            volume=node('partition@0',{'label':b'ubi\0','reg':cells(0,size)})
+            nodes.append(node('concat%d'%mode,dict(match,compatible=b'mtd-concat\0',devices=cells(mode*2,mode*2+1)),[partitions([volume])]))
+        tree=node('',{'compatible':board.encode()+b'\0'},nodes)
     tree += struct.pack(">I", 9)
     return (struct.pack(">10I", 0xd00dfeed, 56 + len(tree) + len(strings), 56,
                         56 + len(tree), 40, 17, 16, 0, len(strings), len(tree)) + bytes(16) + tree + strings)

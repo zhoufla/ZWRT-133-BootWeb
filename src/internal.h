@@ -49,6 +49,7 @@ void bw_poll(void);
 int bw_json_metadata(const uint8_t *, size_t, uint32_t layout, char *);
 int bw_fdt_layout(const uint8_t *, size_t, uint32_t, char *);
 /* Container gate for a FIT (.itb) kernel member; verifies structure only. */
+int bw_fit_board(const uint8_t *,size_t,uint32_t,char *);
 int bw_fit_check(const uint8_t *, size_t, char *);
 int bw_fit_dtb(const uint8_t *, size_t, const uint8_t **, size_t *, char *);
 /* Maps a partition DTB to its layout id; fails closed unless it validates

@@ -1,0 +1,36 @@
+star,sg350h 7.3.9 aarch64
+DISTRIB_REVISION='r0-15f21c4'
+Filesystem                Size      Used Available Use% Mounted on
+/dev/ubi0_1             164.3M    108.0K    159.5M   0% /overlay
+
+MTD: name | offset size erase page bad failed corrected
+mtd0|boot|0 2097152 131072 2048 0 0 0
+mtd1|ubiconcat0|2097152 33554432 131072 2048 0 0 0
+mtd2|kernel1|35651584 33554432 131072 2048 0 0 0
+mtd3|others|69206016 6291456 131072 2048 0 0 0
+mtd4|parameter tags|75497472 4194304 131072 2048 0 0 0
+mtd5|ubiconcat1|79691776 187695104 131072 2048 4 0 0
+mtd6|GN25L95_datas|267386880 1048576 131072 2048 0 0 0
+mtd7|ubi|0 221249536 131072 2048 4 0 0
+[    0.522504] nand: device found, Manufacturer ID: 0x98, Chip ID: 0xda
+[    0.528574] nand: Toshiba NAND 256MiB 3,3V 8-bit
+[    0.533154] nand: 256 MiB, SLC, erase size: 128 KiB, page size: 2048, OOB size: 64
+[    0.561119] nand: WARNING: denali-nand: the ECC used on your system (4b/512B) is too weak compared to the one required by the NAND chip (8b/512B)
+[    0.994823] Bad eraseblock 1328 at 0x00000a600000
+[    0.998203] Bad eraseblock 1329 at 0x00000a620000
+[    1.067492] Bad eraseblock 1536 at 0x00000c000000
+[    1.070880] Bad eraseblock 1537 at 0x00000c020000
+[    3.255103] ubi0: good PEBs: 1684, bad PEBs: 4, corrupted PEBs: 0
+
+mtd 0 double read SHA256 c0a6088d0a92ef760490b4c45b263404146fbdaa486f67693964c5181c517ada
+snapshot match False
+first block 2ddcc300c1116a019e66a3cff88c836002dd6c26ed37f11cd2b26607c3656b39
+mtd 3 double read SHA256 7b688028eaa863f6bd68e723a939fa9ccc06b13109a75367b128179817028bd1
+slot erased True
+mtd 2 double read SHA256 f4f6af0ad98033528838dd4ec48bbcd9668b9246212eef7b7159762e479ee596
+FIT 480 7557268 94fd2ea415cd2ac876b6181a34371c08bc210b71c6aca005119a47ef51db1a30
+embedded DTB and FIT configuration match
+Linux read-only checks finished. No device writes.
+pre-env SHA256 691ca191a7f503c0deba6a5e72ead99676e79710b4f7468321d511cded79d96c
+matching pre-env: True matching env: False different 128K blocks: [12]
+matching pre-env: False matching env: False different 128K blocks: [1, 2, 3, 4, 5, 6, 12]

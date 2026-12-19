@@ -18,18 +18,18 @@ struct region {uint32_t offset,size;};
  * boot range: u-boot, the env erase window, others (including bootweb) and the
  * stock parameter tags below 0x700000. Nothing there is writable through a
  * package. New models can extend this table. */
+#include "geometry.inc"
 static unsigned protected_regions(uint32_t layout,struct region r[4]) {
-    if(layout) {
-        r[0].offset=0;r[0].size=0x200000;              /* boot + env */
-        r[1].offset=0x4200000;r[1].size=0xa00000;      /* others + tags */
-        if(layout>=BW_LAYOUT_D840N){r[1].size=0x1a00000;return 2;}
-        r[2].offset=0xff00000;r[2].size=0x100000;      /* GN25L95_datas */
-        return 3;
+    unsigned n=0;
+    for(unsigned i=0;bw_parts[layout][i].name;i++){
+        const struct bw_partition *v=&bw_parts[layout][i];
+        if(!v->ro)continue;
+        if(n && r[n-1].offset+r[n-1].size==v->start)r[n-1].size+=v->size;
+        else if(n<4)r[n++]=(struct region){v->start,v->size};
+        else {r[0]=(struct region){0,BW_FLASH_SIZE};return 1;}
     }
-    r[0].offset=0;r[0].size=0x700000;
-    return 1;
+    return n;
 }
-
 static int protected_hash(const struct bw_port *p,uint32_t layout,uint8_t *scratch,char out[4][65]) {
     struct region r[4];unsigned i,count=protected_regions(layout,r);
     for(i=0;i<count;i++)if(hash_flash(p,r[i].offset,r[i].size,scratch,out[i]))return -1;

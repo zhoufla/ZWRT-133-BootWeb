@@ -127,6 +127,7 @@ static int fit_initramfs_validate(const uint8_t *p,size_t n,const struct bw_layo
     if(n<4u||n>li->kernel_max)return bw_fail(error,"initramfs FIT length outside kernel1 limits");
     if(bw_be32(p)!=0xd00dfeedu)return bw_fail(error,"initramfs FIT magic mismatch");
     if(bw_fit_check(p,n,error))return -1;
+    if(bw_fit_board(p,n,li->layout,error))return -1;
     if(bw_fit_dtb(p,n,&dtb,&dtb_len,error))return -1;
     if(bw_fdt_layout(dtb,dtb_len,li->layout,error))return -1;
     bw_zero(&r,sizeof(r));r.kind=BW_SYSTEM;r.layout=li->layout;r.package_bytes=n;
@@ -159,6 +160,7 @@ static int slot_validate(const uint8_t *p,size_t n,const struct bw_layout_info *
     if(bw_le32(p+0x110)!=bw_crc32(p+0x14,0x110u-0x14u))
         return bw_fail(error,"initramfs slot header CRC mismatch");
     if(bw_fit_check(p+fit_off,fit_size,error))return -1;
+    if(bw_fit_board(p+fit_off,fit_size,li->layout,error))return -1;
     if(bw_fit_dtb(p+fit_off,fit_size,&dtb,&dtb_len,error))return -1;
     if(bw_fdt_layout(dtb,dtb_len,li->layout,error))return -1;
     bw_zero(&r,sizeof(r));r.kind=BW_SYSTEM;r.layout=li->layout;r.package_bytes=n;

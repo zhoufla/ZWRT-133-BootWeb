@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Loopback-only page/HTTP/C-core demonstrator; NEVER touches a real NAND device.
+"""Loopback-only page/HTTP/C-core demonstrator with optional Linux read-only exports.
 
 Default: validate only, confirm locked. --simulate-writes requires an explicit
 known full boot image and writes only an in-memory sparse NAND model.
@@ -27,10 +27,12 @@ class Demo(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, port=8088, *, boot=None, layout="f7005", core=None):
+    def __init__(self, port=8088, *, boot=None, layout="f7005", core=None, reader=None):
         self.core, self.task = core or Core(), Task()
         self.layout = layout
-        self.base = self.core.bases[layout]
+        if reader and (boot is not None or reader.board['layout']!=layout):raise ValidationError("read-only device cannot simulate")
+        self.reader=reader
+        self.base = reader.base if reader else self.core.bases[layout]
         if not self.base:
             raise ValidationError("layout has no configured base fingerprint")
         self.token = secrets.token_hex(32)
@@ -76,9 +78,9 @@ class Demo(socketserver.ThreadingTCPServer):
     def state(self):
         with self.lock:
             state = STATES[self.task.state]
-            return {"board": profiles()[LAYOUTS[self.layout]]["compatible"].replace(",", "_"), "upload_capacity": MAX_UPLOAD, "backup": self.nand is not None, "base": self.base, "layout": self.layout,
-                    "mode": "电脑内存模拟" if self.nand else "电脑校验预览（写入锁定）",
-                    "notice": "仅本机演示：不会连接设备，不会读写真实 Flash；未完成实机验收。",
+            return {"board": profiles()[LAYOUTS[self.layout]]["compatible"].replace(",", "_"), "upload_capacity": MAX_UPLOAD, "live": bool(self.reader), "backup": bool(self.reader or self.nand), "base": self.base, "layout": self.layout,
+                    "mode": "Linux 实机只读" if self.reader else "电脑内存模拟" if self.nand else "电脑校验预览（写入锁定）",
+                    "notice": "已连接设备。仅开放只读备份，包校验在电脑完成。备份可能包含设备私密信息，请妥善保管。" if self.reader else "仅本机演示：不会连接设备，不会读写真实 Flash；未完成实机验收。",
                     "token": self.token, "state": state, "id": str(self.task.id),
                     "error": self.task.error.decode(), "phase": self.phase,
                     "done": self.done, "total": self.total,
@@ -143,15 +145,19 @@ class Handler(socketserver.StreamRequestHandler):
                 raise ValidationError("GET route not allowed")
             if not secrets.compare_digest(request.token.decode(), server.token):
                 raise ValidationError("invalid token")
-            if path.startswith("/backup/") and server.nand and not request.length:
+            if path.startswith("/backup/") and (server.nand or server.reader) and not request.length:
                 index = LAYOUTS[server.layout]
-                regions = {"boot": (0, 2 if index else 3), "param": (72,4) if index else (5,2)}
-                if index >= 2:
-                    regions["wlan"] = (88,4)
+                if server.task.state!=0 or server.upload_active:
+                    raise ValidationError("backup needs idle state")
+                regions = {v['backup']:(v['start_mib'],v['size_mib']) for v in profiles()[index]['partitions'] if v['readonly']}
                 part = path[8:]
                 if part not in regions:
                     raise ValidationError("unknown partition")
+                if server.reader:
+                    return self.reply(200,server.reader.backup(part),"application/octet-stream")
                 off, length = regions[part]
+                if any(block in server.nand.bad or block in server.nand.fail_read for block in range(off<<20,(off+length)<<20,131072)):
+                    raise ValidationError('backup refused: bad or unreadable block')
                 return self.reply(200,server.nand.read(off<<20,length<<20),"application/octet-stream")
             if path == "/api/upload":
                 with server.lock:
@@ -218,7 +224,13 @@ def main():
     parser.add_argument("--layout", choices=LAYOUTS, default="f7005")
     parser.add_argument("--simulate-writes", action="store_true")
     parser.add_argument("--base-boot", type=Path)
+    parser.add_argument("--linux-readonly", action="store_true", help="use BOOTWEB_HOSTS pinned SSH file and allow read-only partition exports")
     args = parser.parse_args()
+    reader=None
+    if args.linux_readonly:
+        if args.simulate_writes or args.base_boot:parser.error("device access and simulation are mutually exclusive")
+        from tools.linux_reader import LinuxReader
+        reader=LinuxReader(args.layout)
 
     if args.base_boot and not args.simulate_writes:
         parser.error("--base-boot is only used with --simulate-writes")
@@ -227,8 +239,8 @@ def main():
     boot = args.base_boot.read_bytes() if args.base_boot else None
     if args.simulate_writes and not args.base_boot:
         boot = seed(args.layout)
-    with Demo(args.port, boot=boot, layout=args.layout, core=Core(testing=not args.base_boot)) as server:
-        print(f"Local demo http://127.0.0.1:{server.server_address[1]} — no real-device backend", flush=True)
+    with Demo(args.port, boot=boot, layout=args.layout, core=Core(testing=not (args.base_boot or reader)), reader=reader) as server:
+        print(f"Local demo http://127.0.0.1:{server.server_address[1]} — writes to devices disabled", flush=True)
         try:
             server.serve_forever(poll_interval=0.2)
         except KeyboardInterrupt:

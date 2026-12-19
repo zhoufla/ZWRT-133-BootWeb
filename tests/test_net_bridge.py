@@ -79,12 +79,21 @@ class NetTests(unittest.TestCase):
             platform.poll(None)
             return [f[42:] for f in outgoing if f[34:38]==bytes([0,67,0,68])]
         self.assertEqual(dhcp([53,1,1,50,4,1,2]),[])
+        self.assertEqual(dhcp([53,1,3,50,4,192,168,9,102,255]),[])
+        nak, = dhcp([53,1,3,50,4,192,168,1,101,255])
+        self.assertEqual(nak[242],6)
+        self.assertEqual(nak[16:20],bytes(4))
         offer, = dhcp([53,1,1,255])
         self.assertEqual(offer[16:20],devip[:3]+bytes([100]))
         self.assertEqual(offer[242],2)
         self.assertEqual(dhcp([53,1,3,54,4,192,168,9,2,255]),[])
         ack, = dhcp([53,1,3,54,4,*devip,50,4,*offer[16:20],255])
         self.assertEqual(ack[242],5)
+        self.assertIn(bytes([51,4,0,0,14,16]),ack[240:])
+        nak, = dhcp([53,1,3,50,4,192,168,9,101,255])
+        self.assertEqual(nak[242],6)
+        renewed, = dhcp([53,1,3,50,4,*offer[16:20],255])
+        self.assertEqual(renewed[242],5)
         self.assertEqual(ack[4:8],bytes.fromhex('12345678'))
         # ARP request and response. Frames never leave Python memory.
         arp = struct.pack("!HHBBH", 1, 0x800, 6, 4, 1) + pc + pcip + bytes(6) + devip

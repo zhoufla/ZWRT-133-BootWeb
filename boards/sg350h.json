@@ -1,18 +1,84 @@
 {
   "layout": "sg350h",
   "compatible": "star,sg350h",
-  "kernel_mib": [
-    34,
-    32
+  "id": 1,
+  "fit_config": "conf@00080002",
+  "aliases": [
+    "zte,sg351-sg350-v1.1",
+    "zte,zxslc-sg351-sg350-v1_1"
   ],
-  "ubi_mib": [
-    [
-      2,
-      32
-    ],
-    [
-      76,
-      179
-    ]
+  "env_kib": [
+    1536,
+    512
+  ],
+  "slot_kib": [
+    73472,
+    256
+  ],
+  "reset": {
+    "gpio": 0,
+    "pinmux": 14,
+    "active_low": true
+  },
+  "phy": {
+    "clause": 22,
+    "addr": 7
+  },
+  "network": {
+    "address": "192.168.9.1",
+    "lease_seconds": 3600,
+    "router": false
+  },
+  "concat_modes": [
+    1,
+    3
+  ],
+  "partitions": [
+    {
+      "label": "boot",
+      "start_mib": 0,
+      "size_mib": 2,
+      "readonly": true,
+      "backup": "boot"
+    },
+    {
+      "label": "ubiconcat0",
+      "start_mib": 2,
+      "size_mib": 32,
+      "readonly": false
+    },
+    {
+      "label": "kernel1",
+      "start_mib": 34,
+      "size_mib": 32,
+      "readonly": false
+    },
+    {
+      "label": "others",
+      "start_mib": 66,
+      "size_mib": 6,
+      "readonly": true,
+      "backup": "others"
+    },
+    {
+      "label": "parameter tags",
+      "start_mib": 72,
+      "size_mib": 4,
+      "readonly": true,
+      "backup": "param"
+    },
+    {
+      "label": "ubiconcat1",
+      "start_mib": 76,
+      "size_mib": 179,
+      "readonly": false
+    },
+    {
+      "label": "GN25L95_datas",
+      "start_mib": 255,
+      "size_mib": 1,
+      "readonly": true,
+      "backup": "gn25"
+    }
   ]
 }

@@ -1109,9 +1109,6 @@ int bw_vendor_net(struct bw_platform *p) {
         return -1;
     }
     bw_make_token(p->token);
-    bw_log_text("[bootweb] token=");
-    bw_log_text(p->token);
-    bw_log_text("\r\n");
 #if BW_VENDOR_WRITE_ENABLE
     bw_progress(p, "attach-write-net-ready (root+kernel+dtb+env)", 0, 0);
 #else

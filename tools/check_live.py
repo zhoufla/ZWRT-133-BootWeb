@@ -6,7 +6,7 @@ from os import environ
 HOST="192.168.1.1"
 def query(cmd, length=None):
     key=Path(environ["BOOTWEB_HOSTS"]).resolve(strict=True)
-    data=subprocess.check_output(["ssh","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","UpdateHostKeys=no","-o","HostKeyAlgorithms=ssh-ed25519","-o","UserKnownHostsFile="+str(key),"-o","ConnectTimeout=5","root@"+HOST,cmd],timeout=90)
+    data=subprocess.check_output(["ssh","-n","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","UpdateHostKeys=no","-o","HostKeyAlgorithms=ssh-ed25519","-o","UserKnownHostsFile="+str(key),"-o","ConnectTimeout=5","root@"+HOST,cmd],timeout=90)
     if length is not None and len(data)!=length: raise ValueError(('short read',len(data),length))
     return data
 

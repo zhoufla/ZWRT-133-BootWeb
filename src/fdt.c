@@ -125,10 +125,10 @@ static int f7005(struct tree *t,char *error) {
     const char *parts[5];
     struct discovery d;struct query q;char ancestor[384];size_t len;unsigned i,mtd=0,real=0;
     bw_zero(&d,sizeof(d));
-    if(walk(t,discover,&d)||d.parents!=1||walk(t,children,&d))
-        return bw_fail(error,"invalid/ambiguous FDT partition tree");
     if(get(t,"","compatible",&q)||!q.found||!string_list(q.value,q.size,BW_FDT_F7005))
         return bw_fail(error,"wrong FDT board");
+    if(walk(t,discover,&d)||d.parents!=1||walk(t,children,&d))
+        return bw_fail(error,"invalid/ambiguous FDT partition tree");
     if(get(t,"/chosen","bootargs",&q)||q.found)
         return bw_fail(error,"FDT must not carry bootargs (U-Boot env owns them)");
     if(get(t,d.parent,"#address-cells",&q)||!q.found||q.size!=4||bw_be32(q.value)!=1||
@@ -263,13 +263,96 @@ int bw_fit_dtb(const uint8_t *data,size_t length,const uint8_t **out,size_t *out
     if(!hit)return bw_fail(error,"FIT carries no flat_dt image");
     return 0;
 }
-/* SG350H stage 1 only writes kernel1; the FIT flat_dt compatible is the board
- * gate. The full 7-partition/mtd-concat validator belongs to direct-UBI mode. */
+#include "geometry.inc"
+static int exact(struct tree *t,const char *path,const char *prop,const char *s) {
+    struct query q;
+    return !get(t,path,prop,&q)&&q.found&&q.size==slen(s)+1&&bw_equal(q.value,s,q.size);
+}
+static int cell(struct tree *t,const char *path,const char *prop,uint32_t *out) {
+    struct query q;
+    if(get(t,path,prop,&q)||!q.found||q.size!=4)return -1;
+    *out=bw_be32(q.value);return 0;
+}
+int bw_fit_board(const uint8_t *data,size_t length,uint32_t layout,char *error){
+    struct tree t;struct query q;
+    char cfg[96]="/configurations/",img[80]="/images/";
+    const char *names[]={"kernel","fdt"},*types[]={"kernel","flat_dt"};
+    if(layout>=BW_LAYOUT_COUNT||open_tree(&t,data,length)||
+       !exact(&t,"/configurations","default",bw_config[layout]))
+        return bw_fail(error,"wrong FIT default configuration");
+    bw_copy(cfg+16,bw_config[layout],slen(bw_config[layout])+1);
+    for(unsigned i=0;i<2;i++){
+        if(get(&t,cfg,names[i],&q)||!q.found||q.size<2||q.size>64||q.value[q.size-1]||
+           slen((const char *)q.value)!=q.size-1)return bw_fail(error,"missing FIT reference");
+        for(size_t j=0;j<q.size;j++)if(q.value[j]=='/')return bw_fail(error,"invalid FIT path");
+        bw_copy(img+8,q.value,q.size);
+        if(!exact(&t,img,"type",types[i])||get(&t,img,"data",&q)||!q.found||!q.size)
+            return bw_fail(error,"wrong FIT image reference");
+    }
+    return 0;
+}
+struct topology {char tables[4][384],concat[2][384];unsigned nt,nc;};
+static int collect(void *ctx,const char *path,const char *name,const uint8_t *p,size_t n){
+    struct topology *z=ctx;
+    if(!name||!bw_string(name,"compatible"))return 0;
+    int a=string_list_count(p,n,"fixed-partitions"),b=string_list_count(p,n,"mtd-concat");
+    if(a<0||b<0||a+b>1||slen(path)>=384)return -1;
+    if(a){if(z->nt>=4)return -1;bw_copy(z->tables[z->nt++],path,slen(path)+1);}
+    if(b){if(z->nc>=2)return -1;bw_copy(z->concat[z->nc++],path,slen(path)+1);}
+    return 0;
+}
+static int geometry(struct tree *t,uint32_t id){
+    struct topology z={0};struct discovery d;struct query q;
+    unsigned count=bw_tables[id],matched=0,modebits=0,alias=0,physical=0,logical=0;
+    uint32_t pairs[2][2]={{0}},u,v;
+    if(walk(t,collect,&z)||z.nc!=count||z.nt!=count*2||walk(t,no_mtd_alias,&alias))return -1;
+    for(unsigned j=0;j<z.nt;j++){
+        const char *table=z.tables[j];
+        bw_zero(&d,sizeof d);bw_copy(d.parent,table,slen(table)+1);
+        if(walk(t,children,&d)||!enabled(t,table,&q)||
+           cell(t,table,"#address-cells",&u)||cell(t,table,"#size-cells",&v)||u!=1||v!=1)return -1;
+        if(d.count==1){
+            unsigned k=0;
+            for(;k<count;k++){
+                size_t n=slen(z.concat[k]);
+                if(slen(table)==n+11&&bw_equal(table,z.concat[k],n)&&bw_string(table+n,"/partitions"))break;
+            }
+            const char *p=d.children[0];
+            if(k==count||(logical&(1u<<k))||!enabled(t,p,&q)||!exact(t,p,"label","ubi")||
+               get(t,p,"reg",&q)||!q.found||q.size!=8||bw_be32(q.value)||
+               bw_be32(q.value+4)!=bw_layout_info(id)->root_capacity)return -1;
+            logical|=1u<<k;continue;
+        }
+        if(physical>=count||d.count>=10||bw_parts[id][d.count].name)return -1;
+        for(unsigned i=0;i<d.count;i++){
+            const char *p=d.children[i];const struct bw_partition *part=&bw_parts[id][i];
+            if(!part->name||!enabled(t,p,&q)||!exact(t,p,"label",part->name)||
+               get(t,p,"reg",&q)||!q.found||q.size!=8||bw_be32(q.value)!=part->start||
+               bw_be32(q.value+4)!=part->size||get(t,p,"read-only",&q)||q.found!=part->ro||q.size)return -1;
+            if(bw_string(part->name,"ubiconcat0")||bw_string(part->name,"ubiconcat1")){
+                if(cell(t,p,"phandle",&u)||!u||u==UINT32_MAX)return -1;
+                for(unsigned a=0;a<=physical;a++)if(pairs[a][0]==u||pairs[a][1]==u)return -1;
+                pairs[physical][part->name[9]-'0']=u;
+            }
+        }
+        physical++;
+    }
+    if(physical!=count||logical!=(1u<<count)-1)return -1;
+    for(unsigned j=0;j<count;j++){
+        const char *p=z.concat[j];
+        if(!enabled(t,p,&q)||cell(t,p,"zte,boot-mode-mask",&u)||u!=3||
+           cell(t,p,"zte,boot-mode-match",&v)||(v!=3&&(v!=1||count!=2))||
+           (modebits&(1u<<v))||get(t,p,"devices",&q)||!q.found||q.size!=8)return -1;
+        modebits|=1u<<v;
+        for(unsigned k=0;k<count;k++)if(bw_be32(q.value)==pairs[k][0]&&bw_be32(q.value+4)==pairs[k][1])matched|=1u<<k;
+    }
+    return matched==logical?0:-1;
+}
 static int zxboot(struct tree *t,uint32_t layout,char *error) {
     struct query q;
     if(get(t,"","compatible",&q)||!q.found||!string_list(q.value,q.size,bw_layout_info(layout)->fdt_board))
         return bw_fail(error,"wrong FDT board");
-    return 0;
+    return geometry(t,layout)?bw_fail(error,"invalid FDT partition or concat geometry"):0;
 }
 int bw_fdt_layout(const uint8_t *data,size_t length,uint32_t layout,char *error) {
     /* The FDT only validates the DTB that is about to be written; it never

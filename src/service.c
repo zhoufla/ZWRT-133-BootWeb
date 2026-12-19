@@ -4,6 +4,8 @@
  * vendor network/NAND/watchdog/entropy adapter. */
 #include "platform.h"
 #include "internal.h"
+#include "network.inc"
+#include "geometry.inc"
 #include "web.inc"
 struct server {
     struct bw_platform *p;
@@ -71,10 +73,16 @@ static void state(struct server *s,int fd,int code) {
     append(&o,"\",\"board\":\"");append(&o,li?li->board:BW_BOARD_F7005);
     append(&o,"\",\"model\":\"");append(&o,li?li->model:BW_BOARD_F7005);
     append(&o,"\",\"mode\":\"native\",\"notice\":\"");
-    if(!s->base_known)
-        append(&o,"U-Boot 指纹不在已知白名单，继续刷机有风险，请自行判断");
+#ifdef BW_OFFLINE_BOARD
+    append(&o,"只读 RAM 候选版。不会擦写闪存或修改启动环境。");
+#else
+    if(!s->base_known)append(&o,"未识别启动指纹，备份不可用");
+#endif
     append(&o,"\",\"fingerprint_known\":");
     append(&o,s->base_known?"true":"false");
+#ifdef BW_OFFLINE_BOARD
+    append(&o,",\"live\":true,\"recovery_address\":\"" BW_HOST "\"");
+#endif
     append(&o,s->base_known?",\"backup\":true":",\"backup\":false");
     append(&o,",\"base\":\"");append(&o,s->task.base);append(&o,"\",\"layout\":\"");append(&o,layouts[s->task.layout]);
     append(&o,"\",\"token\":\"");append(&o,s->task.token);append(&o,"\",\"state\":\"");append(&o,states[s->task.state]);
@@ -115,6 +123,10 @@ static void serve_one(struct server *s,int fast) {
         n++;s->p->poll(s->p->context);if(n>=4&&bw_equal(header+n-4,"\r\n\r\n",4))break;
     }
     if(bw_http_parse(header,n,&r,error)) {reject(s,fd,error);goto close;}
+    if(!(bw_string(r.host,BW_HOST)||bw_string(r.host,BW_HOST ":80"))||
+       (r.origin[0]&&!bw_string(r.origin,"http://" BW_HOST)&&!bw_string(r.origin,"http://" BW_HOST ":80"))){
+        reject(s,fd,"invalid host or origin");goto close;
+    }
     if(bw_string(r.method,"GET")) {
         if(bw_string(r.path,"/"))reply(s,fd,200,"text/html; charset=utf-8",bw_page,sizeof(bw_page));
         else if(bw_string(r.path,"/api/state")||bw_string(r.path,"/api/env"))state(s,fd,200);
@@ -125,15 +137,18 @@ static void serve_one(struct server *s,int fast) {
     if(!bw_equal(r.token,s->task.token,65)) {reject(s,fd,"invalid request token");goto close;}
     if(!r.length && bw_equal(r.path,"/backup/",8)){
         uint32_t id=s->task.layout,off=0,len=0;
-        if(bw_string(r.path,"/backup/boot"))len=id?2:3;
-        if(bw_string(r.path,"/backup/param")){off=id?72:5;len=id?4:2;}
-        if(bw_string(r.path,"/backup/wlan")&&id>=2){off=88;len=4;}
-        len<<=20;off<<=20;
+        for(unsigned i=0;bw_parts[id][i].name;i++){
+            const struct bw_partition *v=&bw_parts[id][i];
+            if(v->ro&&bw_string(v->backup,r.path)){off=v->start;len=v->size;break;}
+        }
         if(!len||!s->base_known||s->task.state!=BW_IDLE||len>s->p->upload_capacity){
             reject(s,fd,"backup unavailable");goto close;
         }
         for(uint32_t i=0;i<len;i+=BW_ERASE_SIZE){
             s->p->poll(s->p->context);
+            if(s->p->nand.is_bad(s->p->nand.context,off+i)!=0){
+                bw_zero(s->p->upload,len);reject(s,fd,"backup refused: bad or unreadable block");goto close;
+            }
             if(s->p->nand.read(s->p->nand.context,off+i,s->p->upload+i,BW_ERASE_SIZE)){
                 bw_zero(s->p->upload,len);reject(s,fd,"backup read failed");goto close;
             }
@@ -201,6 +216,9 @@ int bw_serve(struct bw_platform *p) {
      * service, but state() exposes a warning and the user decides whether to
      * flash. */
     s.base_known=(uint32_t)bw_base_known(p->layout,base);
+#ifdef BW_OFFLINE_BOARD
+    if(!s.base_known||!bw_string(base,li->base_sha256)||p->nand.capabilities)return -1;
+#endif
     if(bw_task_init(&s.task,p->upload,p->upload_capacity,base,p->layout,p->token))return -1;    s.writer.context=&s;s.writer.capabilities=p->nand.capabilities;s.writer.is_bad=bad;s.writer.read=read_nand;
     s.writer.erase=erase;s.writer.write_page=write_page;s.writer.verify_boot=verify_boot;s.writer.watchdog=watchdog;s.writer.progress=report_progress;
     bw_zero(&s.env,sizeof(s.env));s.env.needs_repair=1;
@@ -209,7 +227,7 @@ int bw_serve(struct bw_platform *p) {
     {char env_error[BW_ERROR_SIZE];env_error[0]=0;
      s.env_known=!bw_env_check_at(&s.writer,li->env_offset,li->env_size,p->scratch,
                                   p->scratch_capacity,&s.env,li->env_require_envver,env_error);}
-    if(p->listen(p->context,0xc0a80901u,80))return -1;
+    if(p->listen(p->context,BW_IPV4,80))return -1;
     bw_set_poll(watchdog,&s);
     for(;;) {
         if(p->stop_requested&&p->stop_requested(p->context))break;

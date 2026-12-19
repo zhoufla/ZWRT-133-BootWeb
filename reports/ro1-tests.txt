@@ -1,0 +1,24 @@
+Offline build complete. Hardware adapter locked.
+zwrt-bootweb-f7005mv3.img 124970
+Offline build complete. Hardware adapter locked.
+zwrt-bootweb-sg350h.img 124970
+Offline build complete. Hardware adapter locked.
+zwrt-bootweb-sk-d840n.img 124986
+Offline build complete. Hardware adapter locked.
+zwrt-bootweb-sk-d847n.img 124986
+...............................................................................
+----------------------------------------------------------------------
+Ran 79 tests in 16.275s
+
+OK
+F7005 read-only RAM candidate, untested.
+wrote /home/zhoufl/github/ZWRT-133-BootWeb/dist/experimental/f7005-n22-ram-readonly.img (140880 bytes) load=0x93000000 entry=0x93000000 data_crc=0x02695a5c whole_crc=0x9a7c109d
+sha256 175dbdecc265eb5e844babd48c1c8c16ba177222bcf053a3899e4ec9e6050875
+Static checks only. Not verified on hardware; do not install.
+f7005 zwrt-f7005mv3-sysupgrade.bin HTTP + RAM readback OK
+sg350h ZWRT-Beta-1.4.0-immortalwrt-zte-zx279133-star_sg350h-squashfs-sysupgrade.bin HTTP + RAM readback OK
+sk-d840n zwrt-zte-zx279133-skyworth_sk-d840n-squashfs-sysupgrade.bin HTTP + RAM readback OK
+sk-d847n zwrt-zte-zx279133-skyworth_sk-d847n-squashfs-sysupgrade.bin HTTP + RAM readback OK
+sg350h immortalwrt-zte-zx279133-star_sg350h-squashfs-sysupgrade.bin HTTP + RAM readback OK
+f7005 zwrt-f7005mv3-cloud-sysupgrade.bin HTTP + RAM readback OK
+sg350h Linux RO web, confirm/kernel denied, boot double read 2097152 c0a6088d0a92ef760490b4c45b263404146fbdaa486f67693964c5181c517ada

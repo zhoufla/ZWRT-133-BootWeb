@@ -8,7 +8,11 @@ ERASE_SIZE, PAGE_SIZE, FLASH_SIZE = 0x20000, 0x800, 0x10000000
 
 class SparseNand:
     def __init__(self, boot, *, capabilities=0xff, progress=None, layout="f7005"):
+        from tools.boards import profiles
         self.layout = layout
+        self.regions = [(v['start_mib']<<20,(v['start_mib']+v['size_mib'])<<20)
+                        for board in profiles() if board['layout']==layout
+                        for v in board['partitions'] if not v['readonly']]
         if len(boot) != 0x200000:
             raise ValueError("simulated boot seed must be exactly 2 MiB")
         self.blocks = {off: bytearray(boot[off:off + ERASE_SIZE])
@@ -74,14 +78,7 @@ class SparseNand:
                 self.blocks[offset + at] = bytearray(chunk.ljust(ERASE_SIZE, b"\xff"))
 
     def writable(self, off, size):
-        if self.layout == "sg350h":
-            return 0x200000 <= off and off+size <= 0x4200000 or 0x4c00000 <= off and off+size <= 0xff00000
-        if self.layout in ("sk-d840n", "sk-d847n"):
-            return 0x200000 <= off and off+size <= 0x4200000 or 0x5c00000 <= off and off+size <= FLASH_SIZE
-        if self.layout != "f7005":
-            return False
-        return (0x700000 <= off and off + size <= 0x1700000 or
-                0x1700000 <= off and off + size <= FLASH_SIZE)
+        return size>0 and any(start<=off and off+size<=end for start,end in self.regions)
 
     def _erase(self, ctx, off):
         try:

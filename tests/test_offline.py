@@ -16,7 +16,7 @@ class Offline(unittest.TestCase):
             devices=[p['compatible']]
             if i==1:devices+=['zte,sg351-sg350-v1.1','zte,zxslc-sg351-sg350-v1_1']
             data=system({'CONTROL':f'BOARD={board}\n'.encode(),
-                         'kernel':sg350h_slot(fit_data=sg350h_initramfs(dtb_board=p['compatible'])),
+                         'kernel':sg350h_slot(fit_data=sg350h_initramfs(dtb_board=p['compatible'],config=p['fit_config'])),
                          'root':squashfs(33<<20)},metadata=meta(board,devices),prefix='sysupgrade-'+board)
             result,nand=replay(p['layout'],data)
             self.assertGreater(result.writes[0].length,32<<20)
@@ -53,3 +53,63 @@ class Offline(unittest.TestCase):
                 finally:
                     srv.shutdown()
                     t.join()
+
+    def test_wrong_configuration_and_geometry(self):
+        core=Core(testing=True)
+        import struct
+        for p in profiles()[1:]:
+            name=p['layout']
+            fit=sg350h_initramfs(dtb_board=p['compatible'],config=p['fit_config'])
+            core.validate(fit,layout=name)
+            refs=struct.pack('>II',6,7)
+            for original,wrong in [(p['fit_config'].encode(),b'x'*len(p['fit_config'])),
+                                   (refs,struct.pack('>II',7,6)),
+                                   (struct.pack('>II',0x2200000,0x2000000),struct.pack('>II',0x2200000,0x2100000)),
+                                   (b'read-only\0',b'read-onlx\0')]:
+                self.assertIn(original,fit)
+                with self.assertRaises(ValidationError):
+                    core.validate(fit.replace(original,wrong),layout=name)
+
+    def test_sg350h_field_bad_blocks(self):
+        from host.simulator import SparseNand
+        import ctypes as C
+        core=Core(testing=True)
+        name='sg350h'
+        board='star_sg350h'
+        data=system({'CONTROL':b'BOARD=star_sg350h\n','kernel':sg350h_slot(),'root':squashfs(300000)},
+                    metadata=meta(board,['star,sg350h','zte,sg351-sg350-v1.1','zte,zxslc-sg351-sg350-v1_1']),
+                    prefix='sysupgrade-'+board)
+        nand=SparseNand(seed(name),layout=name,capabilities=0x1ff)
+        nand.bad.update([0xa600000,0xa620000,0xc000000,0xc020000])
+        scratch=C.create_string_buffer(131072)
+        err=C.create_string_buffer(192)
+        rc=core.lib.bw_execute(data,len(data),core.bases[name].encode(),1,C.byref(nand.port),scratch,len(scratch),None,0,err)
+        self.assertEqual(rc,0,err.value)
+        self.assertFalse(nand.errors)
+        erases={off for op,off in nand.events if op=='erase'}
+        self.assertFalse(erases & nand.bad)
+        self.assertEqual(len(erases),1684+256)
+
+    def test_device_preflight_and_write_lock(self):
+        from device_ctl import generate
+        import subprocess
+        self.assertEqual((ROOT/'zwrt-bootweb-ctl.sh').read_text(),generate())
+        for op in ('install','rollback'):
+            result=subprocess.run(['sh','zwrt-bootweb-ctl.sh',op],capture_output=True,cwd=ROOT)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn(b'LOCKED',result.stderr)
+        for flag in ('--vendor-write','--f7005-write-test'):
+            result=subprocess.run([sys.executable,'tools/build.py',flag],capture_output=True,cwd=ROOT)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn(b'writes disabled',result.stderr)
+
+    def test_profile_schema_and_host_rejections(self):
+        import json
+        from boards import validate
+        schema=json.loads((ROOT/'boards/schema.json').read_text())
+        for name in NAMES:
+            p=json.loads((ROOT/'boards'/f'{name}.json').read_text())
+            validate(p,schema)
+            with self.assertRaises(ValueError):validate(dict(p,unexpected=True),schema)
+            with self.assertRaises(ValueError):validate(dict(p,id=False),schema)
+            with self.assertRaises(ValueError):validate(dict(p,network=dict(p['network'],lease_seconds=0)),schema)
