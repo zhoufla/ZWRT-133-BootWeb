@@ -123,14 +123,7 @@ static int bw_reset_pressed(void *context) {
  *
  * GPIO registers are 16-bit (the driver uses readw/writew).  A normal-boot
  * exit restores the original data and DIR; serve keeps the lamps claimed. */
-#if defined(BW_OFFLINE_BOARD) && BW_OFFLINE_BOARD == 2
-/* Skyworth SK-D840N / SK-D847N: panel LED GPIOs are not yet bench-verified,
- * so keep all LED hooks as safe no-ops in the read-only RAM probe build. */
-static int bw_led_ready;
-static void bw_led_apply(int on) { (void)on; }
-static int bw_led_init_gpio(void) { return 0; }
-void bw_led_restore(void) {}
-#elif (defined(BW_OFFLINE_BOARD) && (BW_OFFLINE_BOARD == 1 || BW_OFFLINE_BOARD == 3)) || defined(BW_SG350H)
+#if (defined(BW_OFFLINE_BOARD) && BW_OFFLINE_BOARD >= 1) || defined(BW_SG350H)
 #define BW_SG_LED_BANK   0x10d10100u
 #define BW_SG_LED_BITS   0x0038u       /* gpio4 line3/4/5 = LAN2/3/4 */
 #define BW_SG_LED_MUX    0x10e20010u
@@ -143,7 +136,7 @@ static uint32_t bw_sg_led_mux;
 #define BW_SG_MDIO_PHY  7
 #define BW_SG_MDIO_LED  0x1bu
 static int bw_led_ready;
-#if !(defined(BW_OFFLINE_BOARD) && BW_OFFLINE_BOARD == 3)
+#if !(defined(BW_OFFLINE_BOARD) && (BW_OFFLINE_BOARD == 2 || BW_OFFLINE_BOARD == 3))
 static uint16_t bw_sg_phy_orig, bw_sg_phy_base;
 static int bw_sg_phy_valid;
 static uint32_t bw_sg_mdio_rd(uint32_t off) {
@@ -230,7 +223,7 @@ void bw_led_restore(void) {
     else *clr = BW_SG_LED_BITS;
     *dir = bw_sg_led_dir;
     *mux = bw_sg_led_mux;
-#if !(defined(BW_OFFLINE_BOARD) && BW_OFFLINE_BOARD == 3)
+#if !(defined(BW_OFFLINE_BOARD) && (BW_OFFLINE_BOARD == 2 || BW_OFFLINE_BOARD == 3))
     if (bw_sg_phy_valid) {
         bw_sg_mdio_write(BW_SG_MDIO_PHY, BW_SG_MDIO_LED, bw_sg_phy_orig);
         bw_sg_phy_valid = 0;

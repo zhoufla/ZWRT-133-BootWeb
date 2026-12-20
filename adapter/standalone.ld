@@ -6,7 +6,7 @@ EXTERN(bw_lwip_bind)
 SECTIONS {
     . = 0x93000000;
     .text : { KEEP(*(.text.entry)) *(.text .text.*) }
-    .rodata : { *(.rodata .rodata.*) }
+    .rodata : { KEEP(*(.rodata.bw_id)) *(.rodata .rodata.*) }
     .data : { *(.data .data.*) }
     . = ALIGN(16);
     __bss_start = .;

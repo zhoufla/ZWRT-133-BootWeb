@@ -170,6 +170,65 @@ static int slot_validate(const uint8_t *p,size_t n,const struct bw_layout_info *
     bw_sha256(p,n,r.package_sha256);
     bw_copy(out,&r,sizeof(r));return 0;
 }
+static int bootweb_self_validate(const uint8_t *p,size_t n,const struct bw_layout_info *li,struct bw_result *out,char error[BW_ERROR_SIZE]) {
+    uint8_t hdr[64];
+    uint32_t ih_hcrc,ih_size,ih_load,ih_ep,ih_dcrc;
+    size_t off,matches=0,rec_off=0,blen=0;
+    struct bw_result r;struct member m;
+    if(!li->slot_size||n>li->slot_size)
+        return bw_fail(error,"bootweb image exceeds fixed 256 KiB slot");
+    bw_copy(hdr,p,64);
+    ih_hcrc=bw_be32(p+4);
+    hdr[4]=hdr[5]=hdr[6]=hdr[7]=0;
+    if(ih_hcrc!=bw_crc32(hdr,64))
+        return bw_fail(error,"bootweb uImage header CRC mismatch");
+    ih_size=bw_be32(p+12);
+    ih_load=bw_be32(p+16);
+    ih_ep=bw_be32(p+20);
+    ih_dcrc=bw_be32(p+24);
+    if(ih_size<64||(size_t)ih_size+64!=n)
+        return bw_fail(error,"bootweb uImage payload size mismatch");
+    if(ih_load!=li->payload_addr)
+        return bw_fail(error,"bootweb uImage load address mismatch");
+    if(ih_ep<li->payload_addr||ih_ep>=li->payload_addr+ih_size||(ih_ep&3u))
+        return bw_fail(error,"bootweb uImage entry address invalid");
+    if(p[28]!=0x11u||p[29]!=0x16u||p[30]!=0x01u||p[31]!=0x00u)
+        return bw_fail(error,"bootweb uImage OS/arch/type/comp mismatch");
+    if(ih_dcrc!=bw_crc32(p+64,ih_size))
+        return bw_fail(error,"bootweb uImage data CRC mismatch");
+    /* Compare magic bytes individually so this function's own .rodata never
+     * embeds the 8-byte record signature. */
+    for(off=64;off+64<=n;off+=4) {
+        const uint8_t *q=p+off;
+        if(q[0]=='B'&&q[1]=='W'&&q[2]=='S'&&q[3]=='E'&&
+           q[4]=='L'&&q[5]=='F'&&q[6]=='0'&&q[7]=='1') {
+            if(bw_le32(q+60)==bw_crc32(q,60)) {
+                matches++;rec_off=off;
+            }
+        }
+    }
+    if(matches==0)return bw_fail(error,"missing bootweb board identity record");
+    if(matches>1)return bw_fail(error,"ambiguous bootweb identity record");
+    {
+        const uint8_t *rec=p+rec_off;
+        if(bw_le32(rec+8)!=li->layout||bw_le32(rec+12)!=li->slot_offset||
+           bw_le32(rec+16)!=li->slot_size)
+            return bw_fail(error,"bootweb image board/slot mismatch");
+        while(li->board[blen])blen++;
+        if(blen>=24||!bw_equal(rec+24,li->board,blen)||rec[24+blen]!=0)
+            return bw_fail(error,"bootweb image board name mismatch");
+#if defined(BW_VENDOR_RAM_ENABLE) && BW_VENDOR_RAM_ENABLE
+        if(!(bw_le32(rec+20)&1u))
+            return bw_fail(error,"offline stub image cannot be flashed to hardware");
+#endif
+    }
+    bw_zero(&r,sizeof(r));r.kind=BW_BOOTWEB;r.layout=li->layout;r.package_bytes=n;
+    m.off=0;m.len=n;
+    span(&r.writes[0],p,m,"bootweb",li->slot_offset,li->slot_size);
+    r.count=1;
+    bw_sha256(p,n,r.package_sha256);
+    bw_copy(out,&r,sizeof(r));return 0;
+}
 static int validate(const void *v,size_t n,const char *base,uint32_t layout,struct bw_result *out,char error[BW_ERROR_SIZE],int check_base) {
     const uint8_t *p=v;struct member m[4];struct bw_result r;size_t end=n;int system;
     const struct bw_layout_info *li;char dir[64],control[40];
@@ -181,6 +240,7 @@ static int validate(const void *v,size_t n,const char *base,uint32_t layout,stru
     if(check_base&&(!base||!bw_hex64(base)||!li->base_sha256[0]||!bw_string(base,li->base_sha256)))
         return bw_fail(error,"unknown/unadapted installed U-Boot code base");
     if(n<1536||n>BW_MAX_UPLOAD)return bw_fail(error,"upload length outside fixed limits");
+    if(n>=64&&bw_be32(p)==0x27051956u)return bootweb_self_validate(p,n,li,out,error);
     if(layout && !bw_equal(p,"sysupgrade-",11)) {
         if(n>=4&&bw_be32(p)==0xd00dfeed)return fit_initramfs_validate(p,n,li,out,error);
         return slot_validate(p,n,li,out,error);

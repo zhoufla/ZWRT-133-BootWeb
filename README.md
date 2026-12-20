@@ -2,7 +2,7 @@
 
 面向中兴 `ZX279133` 光猫的开源、寄生式、SecBoot 安全 **BootWeb 恢复系统**。在不替换原厂 U-Boot（`boot` 代码区严格只读）的前提下，将轻量恢复镜像寄生于 `others` 分区尾部空闲 256 KiB，内置 DHCP（`192.168.113.1/24`）与单页 HTTP Web 界面，支持原厂关键分区只读备份及 `squashfs-sysupgrade.bin` / `initramfs.itb` 校验刷写。
 
-> 当前已正式完成 **3 款机型（`F7005MV3`、`SG350H`、`SK-D847N`）真机读写闭环验证**；`SK-D840N` 已完成只读验证，写入路径默认锁定，待实机 P1/P2 验收后解锁。
+> 当前 **4 款机型（`F7005MV3`、`SG350H`、`SK-D840N`、`SK-D847N`）均已完成原生 BootWeb 实机验证**：前三款已完成全量读写闭环，`SK-D840N` 已完成安装、启动放行、Reset 触发、备份、`sysupgrade.bin` 与自更新包上传校验及重启验证。
 
 ## 支持机型与验证状态
 
@@ -11,7 +11,7 @@
 | **ZTE F7005MV3 (N22)** | `nand-ubi` | 已正式可用（读写已验证） | `others+0x1c0000` (`0x4c0000`, 256 KiB) | `+0x280000` (128 KiB) | 120 MiB | [F7005MV3-验证.md](reports/F7005MV3-验证.md) |
 | **STAR SG350H** | `zxboot-ubi` 双段拼接 | 已正式可用（读写已验证） | `others+0x5c0000` (`0x47c0000`, 256 KiB) | `+0x180000` (512 KiB) | 64 MiB | [SG350H-验证.md](reports/SG350H-验证.md) |
 | **Skyworth SK-D847N** | `zxboot-ubi` 双段拼接 | 已正式可用（读写已验证） | `others+0x5c0000` (`0x47c0000`, 256 KiB) | `+0x180000` (128 KiB) | 64 MiB | [SK-D847N-验证.md](reports/SK-D847N-验证.md) |
-| **Skyworth SK-D840N** | `zxboot-ubi` 双段拼接 | 只读已验证，写入锁定 | `others+0x5c0000` (`0x47c0000`, 256 KiB) | 待实机核对（配置暂为 512 KiB） | 64 MiB | [SK-D840N-验证.md](reports/SK-D840N-验证.md) |
+| **Skyworth SK-D840N** | `zxboot-ubi` 双段拼接 | 已实机验证（含自更新校验） | `others+0x5c0000` (`0x47c0000`, 256 KiB) | `+0x180000` (128 KiB) | 64 MiB | [SK-D840N-验证.md](reports/SK-D840N-验证.md) |
 
 > 双段 UBI 机型（`SG350H` / `SK-D840N` / `SK-D847N`）内核写入范围仅限 `kernel1`（`0x2200000`）与 `ubiconcat0` + `ubiconcat1`；`boot`、`others`、`parameter tags`、`GN25L95_datas`、`usercfg`、`middleware`、`wlan` 等受保护分区均在写窗口之外。
 
@@ -37,6 +37,8 @@
 
 ## 如何安装或更新 BootWeb
 
+> 已刷入支持自更新的新版 BootWeb 后，后续升级 BootWeb 自身可直接在 BootWeb 网页上传对应机型的 `.img` 镜像（仅允许写入 `others` 尾部 256 KiB 固定槽位，强制校验 uImage CRC、内嵌机型身份标记 `BWSELF01`、槽位零坏块与整包回读 SHA-256，不触碰 ZWRT 系统与 `others` 其余数据）。
+
 > **重要安全提示**
 > - `ZX279133` 的 DRAM 起始地址为 `0x80000000`，**严禁**使用 `0x46000000` 等无效内存地址。
 > - 严禁手抄或混用其他机型的 `bootcmd` 与 `env_kib`；请务必以 `boards/<layout>.json` 为准，并在写入前后做回读校验。
@@ -48,6 +50,7 @@
 |---|---|---|
 | `f7005` | `0x4c0000` | `nand read 0x93000000 0x4c0000 0x40000; bootm 0x93000000; nand read 0x88000000 0x700000 0x1000000; bootm 0x88000000` |
 | `sg350h` | `0x47c0000` | `nand read 0x93000000 0x47c0000 0x40000; bootm 0x93000000; zxboot` |
+| `sk-d840n` | `0x47c0000` | `nand read 0x93000000 0x47c0000 0x40000; bootm 0x93000000; zxboot` |
 | `sk-d847n` | `0x47c0000` | `nand read 0x93000000 0x47c0000 0x40000; bootm 0x93000000; zxboot` |
 
 ### 方式一：通过 U-Boot 串口（TTL）首次安装或更新
@@ -109,7 +112,7 @@ python3 tools/release.py
 
 ### 构建可写入的真机 BootWeb 镜像
 
-对已解锁机型（`f7005`、`sg350h`、`sk-d847n`），使用 `--vendor-ram --vendor-write` 构建并封装 uImage：
+对已解锁机型（`f7005`、`sg350h`、`sk-d840n`、`sk-d847n`），使用 `--vendor-ram --vendor-write` 构建并封装 uImage：
 
 ```sh
 # 以 sk-d847n 为例，可替换为 f7005 / sg350h

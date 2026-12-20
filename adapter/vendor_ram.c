@@ -67,19 +67,19 @@ void bw_led_restore(void);
 #define BW_LAYOUT_ID      BW_LAYOUT_SG350H
 #define BW_UB_LINK_BASE   0x88000000ull
 #define BW_UPLOAD_BYTES   (64u * 1024u * 1024u)
-#define BW_WRITE_CAPS     (BW_REQUIRED | BW_CAP_ROOT_WRITE | BW_CAP_KERNEL_WRITE | BW_CAP_NATIVE_LAYOUT)
+#define BW_WRITE_CAPS     (BW_REQUIRED | BW_CAP_ROOT_WRITE | BW_CAP_KERNEL_WRITE | BW_CAP_NATIVE_LAYOUT | BW_CAP_SELF_WRITE)
 #elif defined(BW_OFFLINE_BOARD) && BW_OFFLINE_BOARD == 2
 /* SK-D840N U-Boot 2021.01 link base 0x88000000; MTD is "spi-nand0" (128 B OOB). */
 #define BW_LAYOUT_ID      BW_LAYOUT_D840N
 #define BW_UB_LINK_BASE   0x88000000ull
-#define BW_UPLOAD_BYTES   (32u * 1024u * 1024u)
-#define BW_WRITE_CAPS     0u
+#define BW_UPLOAD_BYTES   (64u * 1024u * 1024u)
+#define BW_WRITE_CAPS     (BW_REQUIRED | BW_CAP_ROOT_WRITE | BW_CAP_KERNEL_WRITE | BW_CAP_NATIVE_LAYOUT | BW_CAP_SELF_WRITE)
 #elif defined(BW_OFFLINE_BOARD) && BW_OFFLINE_BOARD == 3
 /* SK-D847N U-Boot 2021.01 link base 0x88000000; MTD is "spi-nand0" (128 B OOB). */
 #define BW_LAYOUT_ID      BW_LAYOUT_D847N
 #define BW_UB_LINK_BASE   0x88000000ull
 #define BW_UPLOAD_BYTES   (64u * 1024u * 1024u)
-#define BW_WRITE_CAPS     (BW_REQUIRED | BW_CAP_ROOT_WRITE | BW_CAP_KERNEL_WRITE | BW_CAP_NATIVE_LAYOUT)
+#define BW_WRITE_CAPS     (BW_REQUIRED | BW_CAP_ROOT_WRITE | BW_CAP_KERNEL_WRITE | BW_CAP_NATIVE_LAYOUT | BW_CAP_SELF_WRITE)
 #elif defined(BW_SG350H)
 /* SG350H U-Boot 2021.01 reports relocaddr=0x9FF41000 with reloc off=0x17F41000,
  * i.e. link base 0x88000000; MTD is "nand0" with 64-byte OOB. */
@@ -93,7 +93,7 @@ void bw_led_restore(void);
 #define BW_LAYOUT_ID      BW_LAYOUT_F7005
 #define BW_UB_LINK_BASE   0x82000000ull
 #define BW_UPLOAD_BYTES   (120u * 1024u * 1024u)
-#define BW_WRITE_CAPS     (BW_REQUIRED | BW_CAP_ROOT_WRITE | BW_CAP_KERNEL_WRITE | BW_CAP_NATIVE_LAYOUT)
+#define BW_WRITE_CAPS     (BW_REQUIRED | BW_CAP_ROOT_WRITE | BW_CAP_KERNEL_WRITE | BW_CAP_NATIVE_LAYOUT | BW_CAP_SELF_WRITE)
 #endif
 /* recv() loads the vendor RX hook from a fixed image-relative slot. Measured
  * 2026-11-17 on 2021.01 (2024-05-16): two RX paths do
@@ -188,6 +188,8 @@ _Static_assert(__builtin_offsetof(struct bw_ub_erase_info, next) == 0x50, "erase
 #define BW_ROOT_END    0x2200000u
 #define BW_ROOT2_START 0x4c00000u
 #define BW_ROOT2_END   0xff00000u
+#define BW_SLOT_START  0x47c0000u
+#define BW_SLOT_END    0x4800000u
 #elif defined(BW_OFFLINE_BOARD) && (BW_OFFLINE_BOARD == 2 || BW_OFFLINE_BOARD == 3)
 /* SK-D840N / SK-D847N: kernel1 (32 MiB @0x2200000), ubiconcat0 (32 MiB
  * @0x200000), ubiconcat1 (164 MiB @0x5c00000). boot/others/parameter tags/
@@ -198,6 +200,8 @@ _Static_assert(__builtin_offsetof(struct bw_ub_erase_info, next) == 0x50, "erase
 #define BW_ROOT_END    0x2200000u
 #define BW_ROOT2_START 0x5c00000u
 #define BW_ROOT2_END   0x10000000u
+#define BW_SLOT_START  0x47c0000u
+#define BW_SLOT_END    0x4800000u
 #else
 #define BW_WRITE_START 0x700000u
 #define BW_WRITE_END   0x1700000u
@@ -205,6 +209,8 @@ _Static_assert(__builtin_offsetof(struct bw_ub_erase_info, next) == 0x50, "erase
 #define BW_ROOT_END    0x10000000u
 #define BW_ROOT2_START 0u
 #define BW_ROOT2_END   0u
+#define BW_SLOT_START  0x4c0000u
+#define BW_SLOT_END    0x500000u
 #endif
 #endif
 
@@ -751,8 +757,8 @@ static int bw_discover_mtd(void) {
     return (found || refs) ? 0 : -1;
 }
 
-#if BW_VENDOR_WRITE_ENABLE && defined(BW_OFFLINE_BOARD) && BW_OFFLINE_BOARD != 0 && BW_OFFLINE_BOARD != 1 && BW_OFFLINE_BOARD != 3
-#error "hardware writes are only unlocked for F7005MV3, SG350H, and SK-D847N"
+#if BW_VENDOR_WRITE_ENABLE && defined(BW_OFFLINE_BOARD) && BW_OFFLINE_BOARD != 0 && BW_OFFLINE_BOARD != 1 && BW_OFFLINE_BOARD != 2 && BW_OFFLINE_BOARD != 3
+#error "hardware writes are only unlocked for F7005MV3, SG350H, SK-D840N, and SK-D847N"
 #endif
 #if BW_VENDOR_WRITE_ENABLE
 /* ---- measured write/reset callbacks (kernel+root spans) ---- */
@@ -761,6 +767,7 @@ static int bw_write_in_window(uint32_t offset, uint32_t length) {
     if (offset >= BW_WRITE_START && end <= BW_WRITE_END) return 1;
     if (offset >= BW_ROOT_START && end <= BW_ROOT_END) return 1;
     if (BW_ROOT2_START < BW_ROOT2_END && offset >= BW_ROOT2_START && end <= BW_ROOT2_END) return 1;
+    if (offset >= BW_SLOT_START && end <= BW_SLOT_END) return 1;
     return 0;
 }
 /* F7005 has no linked write symbols: these wrap the self-discovered erase and

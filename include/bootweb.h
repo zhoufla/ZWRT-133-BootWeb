@@ -80,10 +80,11 @@ struct bw_layout_info {
     uint32_t update_mode, pkg_mode;
     uint32_t env_offset, env_size, env_require_envver;
     uint32_t bootm_addr, payload_addr, upload_bytes;
+    uint32_t slot_offset, slot_size;
 };
 BW_API const struct bw_layout_info *bw_layout_info(uint32_t layout);
 BW_API const char *bw_layout_base(uint32_t layout);
-enum bw_kind { BW_SYSTEM = 1, BW_UBOOT = 2 };
+enum bw_kind { BW_SYSTEM = 1, BW_UBOOT = 2, BW_BOOTWEB = 3 };
 enum bw_state { BW_IDLE, BW_RECEIVING, BW_VALIDATING, BW_READY, BW_QUEUED,
                 BW_WRITING, BW_SUCCESS, BW_FAILED, BW_CANCELLED };
 struct bw_span {
@@ -117,7 +118,9 @@ enum bw_caps {
      * others/bootweb, parameter tags) stays read-only. */
     BW_CAP_ROOT_WRITE = 1u << 7,
     /* Initramfs-stage build: install only the kernel1 slot. */
-    BW_CAP_KERNEL_WRITE = 1u << 8
+    BW_CAP_KERNEL_WRITE = 1u << 8,
+    /* Self-update build: install only the fixed 256 KiB bootweb slot. */
+    BW_CAP_SELF_WRITE = 1u << 9
 };
 #define BW_REQUIRED (BW_CAP_RAM_NETWORK | BW_CAP_ECC_BADBLOCK | BW_CAP_RAM_BACKUP)
 struct bw_port {

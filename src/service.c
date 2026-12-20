@@ -54,6 +54,7 @@ static int enabled(struct server *s) {
         if(li->layout!=0&&w->offset==li->kernel_offset&&
            !(caps&BW_CAP_KERNEL_WRITE))return 0;
     }}
+    if(s->task.result.kind==BW_BOOTWEB)return (caps&BW_CAP_SELF_WRITE)!=0;
     return s->task.result.kind!=BW_UBOOT||(caps&(BW_CAP_SERIAL_RESCUE|BW_CAP_BOOT_CONTAINER))==(BW_CAP_SERIAL_RESCUE|BW_CAP_BOOT_CONTAINER);
 }
 static void env_state(struct server *s,struct output *o) {
@@ -96,7 +97,7 @@ static void state(struct server *s,int fd,int code) {
     append(&o,",\"can_reboot\":");append(&o,s->task.state==BW_QUEUED||s->task.state==BW_WRITING||
         !s->p->reboot||(s->p->nand.capabilities&BW_REQUIRED)!=BW_REQUIRED?"false":"true");
     if(s->task.result.count) {
-        append(&o,",\"result\":{\"kind\":\"");append(&o,s->task.result.kind==BW_SYSTEM?"system":"uboot");
+        append(&o,",\"result\":{\"kind\":\"");append(&o,s->task.result.kind==BW_SYSTEM?"system":s->task.result.kind==BW_BOOTWEB?"bootweb":"uboot");
         append(&o,"\",\"sha256\":\"");append(&o,s->task.result.package_sha256);append(&o,"\",\"writes\":[");
         for(i=0;i<s->task.result.count;i++) {
             const struct bw_span *w=&s->task.result.writes[i];if(i)append(&o,",");

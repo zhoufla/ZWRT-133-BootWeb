@@ -45,7 +45,7 @@ class Demo(socketserver.ThreadingTCPServer):
         if boot is not None:
             if len(boot) != 0x200000 or hashlib.sha256(boot[0:0x20000]).hexdigest() != self.base:
                 raise ValidationError("simulation seed is not the known F7005 boot base")
-            self.nand = SparseNand(boot, progress=self.progress, layout=layout, capabilities=0x1ff)
+            self.nand = SparseNand(boot, progress=self.progress, layout=layout, capabilities=0x3ff)
         self.initialize()
         super().__init__(("127.0.0.1", port), Handler)
 

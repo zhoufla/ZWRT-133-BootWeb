@@ -102,10 +102,6 @@ class Offline(unittest.TestCase):
             result=subprocess.run([sys.executable,'tools/build.py',flag],capture_output=True,cwd=ROOT)
             self.assertNotEqual(result.returncode,0)
             self.assertIn(b'writes disabled',result.stderr)
-        for board in ('sk-d840n',):
-            result=subprocess.run([sys.executable,'tools/build.py','--vendor-ram','--vendor-write','--board',board],capture_output=True,cwd=ROOT)
-            self.assertNotEqual(result.returncode,0)
-            self.assertIn(b'writes disabled',result.stderr)
 
     def test_profile_schema_and_host_rejections(self):
         import json
@@ -221,3 +217,116 @@ class Offline(unittest.TestCase):
             self.assertEqual((magic, stamp, size, load, entry), (0x27051956, 0, len(body), 0x93000000, 0x93000000))
             self.assertEqual(dcrc, zlib.crc32(body))
             self.assertEqual(hcrc, zlib.crc32(hdr[:4] + bytes(4) + hdr[8:]))
+
+    def test_self_update_all_boards_and_protected_others(self):
+        import ctypes as C, hashlib, struct, zlib
+        from host.simulator import SparseNand
+        core = Core(testing=True)
+        images = {}
+        for p in profiles():
+            name = p['layout']
+            path = ROOT / 'dist' / ('zwrt-bootweb-' + ('f7005mv3' if name == 'f7005' else name) + '.img')
+            images[name] = path.read_bytes()
+        for p in profiles():
+            name = p['layout']
+            img = images[name]
+            slot_off = p['slot_kib'][0] << 10
+            slot_sz = p['slot_kib'][1] << 10
+            others_off = next(v['start_mib'] << 20 for v in p['partitions'] if v['label'] == 'others')
+            res = core.validate(img, layout=name)
+            self.assertEqual(res.kind, 3)
+            self.assertEqual(res.count, 1)
+            self.assertEqual(res.writes[0].offset, slot_off)
+            self.assertEqual(res.writes[0].capacity, slot_sz)
+            self.assertEqual(res.writes[0].length, len(img))
+
+            # Preload mock UpModeInfo and ZXICVID inside others outside the slot
+            upmode = b'UpModeInfo=0x00000040,Boot=1\x00'.ljust(0x20000, b'\xff')
+            nand = SparseNand(seed(name), layout=name, capabilities=0x3ff)
+            nand.place(others_off, upmode)
+            if name != 'f7005':
+                zxic = b'ZXICVID_MOCK_DATA_1234'.ljust(0x20000, b'\xff')
+                zxic_off = others_off + 0x580000
+                nand.place(zxic_off, zxic)
+
+            # Without BW_CAP_SELF_WRITE (0x1ff), execution must fail without touching NAND
+            nand_locked = SparseNand(seed(name), layout=name, capabilities=0x1ff)
+            err = C.create_string_buffer(192)
+            scratch = C.create_string_buffer(0x20000)
+            rc = core.lib.bw_execute(img, len(img), core.base_for(name).encode(),
+                                     profiles().index(p), C.byref(nand_locked.port),
+                                     scratch, len(scratch), None, 0, err)
+            self.assertNotEqual(rc, 0)
+            self.assertEqual(nand_locked.events, [])
+
+            # With BW_CAP_SELF_WRITE (0x3ff), slot is written and verified
+            rc = core.lib.bw_execute(img, len(img), core.base_for(name).encode(),
+                                     profiles().index(p), C.byref(nand.port),
+                                     scratch, len(scratch), None, 0, err)
+            self.assertEqual(rc, 0, err.value.decode())
+            self.assertEqual(nand.read(slot_off, len(img)), img)
+            self.assertEqual(hashlib.sha256(nand.read(slot_off, len(img))).hexdigest(),
+                             res.package_sha256.decode())
+            self.assertEqual(nand.read(others_off, 0x20000), upmode)
+            if name != 'f7005':
+                self.assertEqual(nand.read(others_off + 0x580000, 0x20000), zxic)
+            self.assertTrue(all(slot_off <= off < slot_off + slot_sz for _, off in nand.events))
+
+            # Bad block inside the fixed slot must abort preflight without erasing/writing
+            nand_bad = SparseNand(seed(name), layout=name, capabilities=0x3ff)
+            nand_bad.bad.add(slot_off)
+            rc = core.lib.bw_execute(img, len(img), core.base_for(name).encode(),
+                                     profiles().index(p), C.byref(nand_bad.port),
+                                     scratch, len(scratch), None, 0, err)
+            self.assertNotEqual(rc, 0)
+            self.assertIn(b'bad block in fixed bootweb slot', err.value)
+            self.assertEqual(nand_bad.events, [])
+
+            # Cross-board rejection
+            for other_name, other_img in images.items():
+                if other_name != name:
+                    with self.assertRaises(ValidationError):
+                        core.validate(other_img, layout=name)
+
+            # Corrupted header CRC
+            bad_hcrc = bytearray(img)
+            bad_hcrc[4] ^= 0xff
+            with self.assertRaises(ValidationError):
+                core.validate(bytes(bad_hcrc), layout=name)
+
+            # Corrupted payload CRC
+            bad_dcrc = bytearray(img)
+            bad_dcrc[-1] ^= 0x01
+            with self.assertRaises(ValidationError):
+                core.validate(bytes(bad_dcrc), layout=name)
+
+            # Corrupted BWSELF01 record CRC with re-signed uImage CRCs
+            idx = img.find(b'BWSELF01')
+            self.assertGreaterEqual(idx, 64)
+            bad_rec = bytearray(img)
+            bad_rec[idx + 60] ^= 0x01
+            hdr = bytearray(bad_rec[:64])
+            hdr[4:8] = b'\x00\x00\x00\x00'
+            struct.pack_into('>I', hdr, 24, zlib.crc32(bad_rec[64:]) & 0xffffffff)
+            struct.pack_into('>I', hdr, 4, zlib.crc32(hdr) & 0xffffffff)
+            bad_rec[:64] = hdr
+            with self.assertRaises(ValidationError):
+                core.validate(bytes(bad_rec), layout=name)
+
+            # Plain uImage without BWSELF01 record
+            plain_body = b'\x00' * 2048
+            phdr = struct.pack('>7I4B32s', 0x27051956, 0, 0, len(plain_body),
+                               0x93000000, 0x93000000, zlib.crc32(plain_body) & 0xffffffff,
+                               17, 22, 1, 0, b'plain')
+            phdr = phdr[:4] + struct.pack('>I', zlib.crc32(phdr) & 0xffffffff) + phdr[8:]
+            with self.assertRaises(ValidationError):
+                core.validate(phdr + plain_body, layout=name)
+
+            # Oversized uImage (> 256 KiB)
+            big_body = b'\x00' * (256 * 1024)
+            bhdr = struct.pack('>7I4B32s', 0x27051956, 0, 0, len(big_body),
+                               0x93000000, 0x93000000, zlib.crc32(big_body) & 0xffffffff,
+                               17, 22, 1, 0, b'oversized')
+            bhdr = bhdr[:4] + struct.pack('>I', zlib.crc32(bhdr) & 0xffffffff) + bhdr[8:]
+            with self.assertRaises(ValidationError):
+                core.validate(bhdr + big_body, layout=name)

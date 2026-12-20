@@ -1,6 +1,6 @@
 """Compile reviewed board geometry to a C table. No profile authorizes I/O."""
 import hashlib
-import json
+import json, re, struct, zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,12 +93,38 @@ def generate(out):
         size = sum(v for _,v in p['ubi_mib'])<<20
         start = 0x10000000 if i else 23<<20
         env = '%d,%d,0,%d'%(p['env_kib'][0]<<10,p['env_kib'][1]<<10,0x92ffffc0 if i else 0x93000000)
+        slot_off, slot_sz = p['slot_kib'][0] << 10, p['slot_kib'][1] << 10
         rows.append(f'''{{{i},0,0x20000,{base},0,{2<<20 if i else k},{start},{size},0,0,
         "{compat.replace(',','_')}","{compat.split(',')[1].upper()}","{compat}","rootfs.ubi",ids{i},
         {k},{cap},{cap-524288 if i else cap},BW_UPDATE_FULL,BW_PKG_SYSUPGRADE_UBI,
-        {env},0x93000000,BW_MAX_UPLOAD}},''')
+        {env},0x93000000,BW_MAX_UPLOAD,{slot_off},{slot_sz}}},''')
         segments.append('{'+','.join(str(v<<20) for pair in p['ubi_mib'] for v in pair)+'},')
-    (out/'boards.inc').write_text('\n'.join(definitions+['static const struct bw_layout_info table[BW_LAYOUT_COUNT]={']+rows+['};']))
+    ver_match = re.search(r'#define\s+BW_VERSION\s+"([^"]+)"', (ROOT/'include/bootweb.h').read_text())
+    ver_bytes = (ver_match.group(1) if ver_match else '0').encode()[:11].ljust(12, b'\x00')
+    self_id_lines = ['#ifdef BW_OFFLINE_BOARD']
+    for i, p in enumerate(boards):
+        board_bytes = p['compatible'].replace(',', '_').encode()[:23].ljust(24, b'\x00')
+        slot_off, slot_sz = p['slot_kib'][0] << 10, p['slot_kib'][1] << 10
+        self_id_lines.append('#if BW_OFFLINE_BOARD == %d' % i)
+        for j, (cond, flags) in enumerate([
+            ('defined(BW_VENDOR_WRITE_ENABLE) && BW_VENDOR_WRITE_ENABLE', 3),
+            ('defined(BW_VENDOR_RAM_ENABLE) && BW_VENDOR_RAM_ENABLE', 1),
+            ('', 0),
+        ]):
+            if j == 0:
+                self_id_lines.append('#if ' + cond)
+            elif j == 1:
+                self_id_lines.append('#elif ' + cond)
+            else:
+                self_id_lines.append('#else')
+            body = struct.pack('<8sIIII24s12s', b'BWSELF01', i, slot_off, slot_sz, flags, board_bytes, ver_bytes)
+            rec = body + struct.pack('<I', zlib.crc32(body) & 0xffffffff)
+            vals = ','.join('0x%02x' % b for b in rec)
+            self_id_lines.append('static const uint8_t bw_self_id_record[64] __attribute__((used, aligned(4), section(".rodata.bw_id"))) = {' + vals + '};')
+        self_id_lines.append('#endif')
+        self_id_lines.append('#endif')
+    self_id_lines.append('#endif')
+    (out/'boards.inc').write_text('\n'.join(definitions+self_id_lines+['static const struct bw_layout_info table[BW_LAYOUT_COUNT]={']+rows+['};']))
     (out/'segments.inc').write_text('\n'.join(segments))
 
     geom.extend(['};','static const char *const bw_config[]={'+','.join(json.dumps(p['fit_config']) for p in boards)+'};',

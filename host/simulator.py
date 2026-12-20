@@ -10,8 +10,10 @@ class SparseNand:
     def __init__(self, boot, *, capabilities=0xff, progress=None, layout="f7005"):
         from tools.boards import profiles
         self.layout = layout
+        self.capabilities = capabilities
+        board = next(b for b in profiles() if b['layout'] == layout)
+        self.slot = (board['slot_kib'][0] << 10, (board['slot_kib'][0] + board['slot_kib'][1]) << 10)
         self.regions = [(v['start_mib']<<20,(v['start_mib']+v['size_mib'])<<20)
-                        for board in profiles() if board['layout']==layout
                         for v in board['partitions'] if not v['readonly']]
         if len(boot) != 0x200000:
             raise ValueError("simulated boot seed must be exactly 2 MiB")
@@ -78,7 +80,13 @@ class SparseNand:
                 self.blocks[offset + at] = bytearray(chunk.ljust(ERASE_SIZE, b"\xff"))
 
     def writable(self, off, size):
-        return size>0 and any(start<=off and off+size<=end for start,end in self.regions)
+        if size <= 0:
+            return False
+        if any(start<=off and off+size<=end for start,end in self.regions):
+            return True
+        if (self.capabilities & 0x200) and self.slot[0] <= off and off + size <= self.slot[1]:
+            return True
+        return False
 
     def _erase(self, ctx, off):
         try:
