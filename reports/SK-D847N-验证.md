@@ -1,22 +1,47 @@
-# SK-D847N 实机只读验证
+# SK-D847N 实机端到端验证（2026-12-20，通过）
 
-通过 WLAN 访问 192.168.1.1。SSH 报告 skyworth,sk-d847n，Linux 7.3.9 aarch64，ZWRT 构建 r0-15f21c4。全程无重启、无闪存写入、无配置更改。已关闭 SSH 复用连接。未保存密码、分区原文或 EEPROM 内容。
+## 设备与闪存信息
 
-## Linux 运行态与固件
+- 板型：`skyworth,sk-d847n`，系统 `ZWRT 25.12-SNAPSHOT r0-15f21c4`（`Linux ZWRT 7.3.9 aarch64`）。
+- 闪存：Winbond 256 MiB SPI-NAND（`spi-nand0`），擦除块 128 KiB，页大小 2048 B，OOB 128 B。
+- UBI：`mtd9`（`ubi`，196 MiB，由 `ubiconcat0` 32 MiB + `ubiconcat1` 164 MiB 拼接），`good PEBs: 1568, bad PEBs: 0, corrupted PEBs: 0`。
+- Stage-1 `mtd0` 第 0 块（`0x0..0x20000`）SHA-256：`d4d7a4bf90fc26cc61c76000bb272fac3113c14525ab7119c3d10fbd477231f4`（与 `BW_BASE_D847N` 精确匹配）。
+- `mtd0` 代码段（`0x0..0x180000`，块 0–11）SHA-256：`80d42fb21459de748bfd1fedf377ba74f9c192e708964cff7d8527df80a733a6`。
+- `mtd3`（`others`，6 MiB）头部（`0x0..0x5c0000`，块 0–45）SHA-256：`2260b5c059fdbdc43d27c7bcb5223d532efc76ba1968ae40a9887cb04698efb0`；尾部 256 KiB（`0x5c0000..0x600000`）初始全 `0xFF`。
 
-- Winbond SPI NAND 256 MiB。擦除块 128 KiB，页 2048 B，OOB 128 B。9 个物理分区和合并卷符合机型配置。UBI 两段合计 196 MiB（32 + 164），报告 1568 个好块、0 个坏块、0 个损坏块。检查后所有分区 ECC 失败计数均为 0。
-- boot、others、kernel1 分别两次读回一致。others 末尾 256 KiB 全为 0xFF。设备端 BusyBox 预检通过，未授予写入权限。
-- 两份全片备份的 boot 均与实机仅在第 12 号块有差异（从 0 编号）。前 1536 KiB 启动代码仅命中 D847N。完整快照不匹配，不能把它当成已经验证的运行时 ABI。
-- FIT 起点为 480 字节，配置为 conf@133，内嵌设备树分区和拼接检查通过。实机 FIT 与本地 SK-D847N/build/zwrt-zxboot-ubi 下 sysupgrade.bin 的内核 FIT 摘要一致。只读 rootfs 前 22937600 字节与同一包的 root 摘要一致。未比较可写 overlay。
+## 实机关键发现与修正
 
-## MT7916 校准数据
+- **U-Boot 环境变量区为 128 KiB（不是 512 KiB）**：`mtd0+0x180000` 仅第 12 块（`0x20000`）存放环境变量，标准小端 CRC32 `0x6b0ed741` 精确匹配 `env[4:0x20000]`；第 13–15 块（`0x1a0000..0x200000`）全 `0xFF`。
+  - 修正 `boards/sk-d847n.json`：`env_kib: [1536, 512]` → `[1536, 128]`。
+  - 修正 `tools/boot_identity.py`：校验完整 `boot` 分区长度（`2 MiB`）而非 `end + env_size`。
+- **面板灯效核验**：`gpio0.0` 为 Reset，`gpio4.3/4/5` 对应 LAN2/LAN3/LAN4（低电平点亮）。P2 构建启用上述 3 颗 GPIO 灯（250ms 快闪 → 3 次快闪 → 常亮），实机确认正常；未触碰 MDIO PHY 7。
 
-本机 Web 服务通过 SSH 双读 Boot 和 4 MiB WLAN，写入确认及非备份分区下载被拒绝。WLAN 与两份整片备份按路径排序的第 2 份（目录尾号 FC24）在偏移 88 MiB 的内容一致。另一份不匹配，不应互换校准数据。
+## P1：只读候选版实机验证
 
-启动日志中驱动先报告 EEPROM 加载失败，随后系统从 wlan 提取 4096 字节的校准文件。运行中的 phy0 和 phy1 读取到的 EEPROM 均为 4096 字节，两个摘要与提取文件相同。此项验证数据一致性，未测试射频性能。
+- 镜像：`sk-d847n-ram-readonly.img`（`140,296 B`，SHA-256 `98a468f52d3c6ce233ccf1cda4b73babdccd5d9929dec28153f463ad21fb331a`）写入 `mtd3+0x5c0000`。
+- `mtd0+0x180000` 仅刷写 **1 个块（128 KiB）** 环境变量，唯一修改为 `bootcmd=zxboot` → `bootcmd=nand read 0x93000000 0x47c0000 0x40000; bootm 0x93000000; zxboot`（新 CRC32 `0x329deccb`），第 13–15 块保持全 `0xFF`。
+- `GET /api/state`：`board: "skyworth_sk-d847n"`、`fingerprint_known: true`、`live: true`、`backup: true`、`env.crc_ok: true`、`env.ethaddr: "00:29:47:00:00:32"`。
+- `POST /backup/boot`：`HTTP 200`，大小 `2,097,152 B`，前 `0x180000` SHA-256 与 Linux 只读备份一致（`80d42fb2...`）。
+- `POST /api/upload`（`zwrt-zte-zx279133-skyworth_sk-d847n-squashfs-sysupgrade.bin`，`30,505,227 B`）：`HTTP 200`，解析出 `rootfs.ubi`（`23,986,176 / 205,520,896`）和 `kernel1`（`7,563,216 / 33,554,432`），`state: "ready"`、`can_confirm: false`。
+- `POST /api/cancel`：`HTTP 200`，回到 `state: "idle"`。
 
-## 仍待验证
+## P2：写入版实刷双段拼接 SPI-NAND UBI 验证
 
-当前通过无线网络连接，4 个 LAN 口采样时均未连接。未验证新 BootWeb 在 U-Boot 阶段的以太网、DHCP、按键、启动回退或真实刷写。本次未安装任何镜像。
+- 仅解锁 `SK-D847N`（`BW_OFFLINE_BOARD == 3`）的 `--vendor-ram --vendor-write`（上传缓冲提至 `64 MiB`，仅放行 `kernel1`/`ubiconcat0`/`ubiconcat1`，保护区 `boot`/`others`/`parameter tags`/`usercfg`/`middleware`/`wlan` 仍在窗口外）；`SK-D840N` 保持严格锁定。
+- 更新 `mtd3+0x5c0000` 为 `sk-d847n-write.img`（`150,184 B`，SHA-256 `6975bec005d7e21bd6b078406f2a63d627f85f9b3be2bd4d7e9c677b2a6a6e7c`），`mtd0` 未改动。
+- 实刷 `zwrt-zte-zx279133-skyworth_sk-d847n-squashfs-sysupgrade.bin`（`30,505,227 B`，SHA-256 `110171b7c7862ed29682b57963096e0888749d56b69eae8e257f5df8441aeeff`）：
+  - `POST /api/upload` → `HTTP 200`，`id=1`
+  - `POST /api/confirm` → `HTTP 202`，总耗时 **45.5 秒** → `state=success phase=complete done=2/2 err=`
+  - `POST /api/reboot` → `HTTP 202`
 
-[检查记录](sk-d847n-live.txt) · [回归测试](sk-d847n-tests.txt)
+## 重启后校验
+
+- 系统正常启动至 `ZWRT 25.12-SNAPSHOT r0-15f21c4`（`skyworth,sk-d847n`，`192.168.1.1`）。
+- **`ubi0: good PEBs: 1568, bad PEBs: 0, corrupted PEBs: 0`**（证实双段 SPI-NAND 128 B OOB 写入与 Linux `spi-nand` 完全兼容）。
+- `UBIFS (ubi0:1)` `rootfs_data`（161 MiB）自动初始化并正常挂载为 overlay。
+- 保护区与安装槽校验：
+  - `mtd0` 前 12 块（`0x0..0x180000`）：`80d42fb21459de748bfd1fedf377ba74f9c192e708964cff7d8527df80a733a6` ✅ 未改动
+  - `mtd0` `bootcmd`：`nand read 0x93000000 0x47c0000 0x40000; bootm 0x93000000; zxboot` ✅ 保留完整
+  - `mtd3` 前 46 块（`0x0..0x5c0000`）：`2260b5c059fdbdc43d27c7bcb5223d532efc76ba1968ae40a9887cb04698efb0` ✅ 未改动
+  - `mtd3` 尾部（`0x5c0000`, `150,184 B`）：`6975bec005d7e21bd6b078406f2a63d627f85f9b3be2bd4d7e9c677b2a6a6e7c` ✅ 完整
+- 回归测试：`python3 tools/ram_candidate.py` 4/4 通过，`python3 tools/release.py` 84/84 单元测试通过。

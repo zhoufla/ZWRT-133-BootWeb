@@ -56,7 +56,7 @@ def main():
     args = parser.parse_args()
     if args.f7005_write_test:
         parser.error("hardware writes disabled in this branch")
-    if args.vendor_write and not (args.vendor_ram and args.board in ("f7005", "sg350h")):
+    if args.vendor_write and not (args.vendor_ram and args.board in ("f7005", "sg350h", "sk-d847n")):
         parser.error("hardware writes disabled for this board/mode")
     if args.vendor_ram and (args.host_only or args.f7005_base or args.sg350h_base):
         parser.error("RAM-only adapter requires a reviewed board profile, no overrides")
@@ -120,7 +120,7 @@ def main():
                 "sk-d840n": '-DBW_BASE_D840N="d4d7a4bf90fc26cc61c76000bb272fac3113c14525ab7119c3d10fbd477231f4"',
                 "sk-d847n": '-DBW_BASE_D847N="d4d7a4bf90fc26cc61c76000bb272fac3113c14525ab7119c3d10fbd477231f4"',
             }
-            write_flag = 1 if (args.vendor_write and args.board in ("f7005", "sg350h")) else 0
+            write_flag = 1 if (args.vendor_write and args.board in ("f7005", "sg350h", "sk-d847n")) else 0
             name = ("ram-write-" if write_flag else "ram-readonly-") + args.board
             entry = ROOT / "adapter/entry.c"
             attach = [str(ROOT / "adapter/vendor_ram.c"), f"-DBW_OFFLINE_BOARD={idx}",
