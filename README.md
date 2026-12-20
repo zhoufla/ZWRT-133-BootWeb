@@ -1,68 +1,155 @@
-# ZWRT-133-BootWeb 离线开发版
+# ZWRT-133-BootWeb
 
-**请勿刷机。** 当前可在 Linux 或 WSL 上运行 Web 恢复模拟、检查升级包、验证 UBI 拼接和模拟安装回滚。四款 ARM64 uImage 是离线构建产物。入口调用未验证平台适配器时会返回失败，无法在光猫上提供网页或 DHCP。硬件写入不接受配置解锁。
+面向中兴 `ZX279133` 光猫的开源、寄生式、SecBoot 安全 **BootWeb 恢复系统**。在不替换原厂 U-Boot（`boot` 代码区严格只读）的前提下，将轻量恢复镜像寄生于 `others` 分区尾部空闲 256 KiB，内置 DHCP（`192.168.113.1/24`）与单页 HTTP Web 界面，支持原厂关键分区只读备份及 `squashfs-sysupgrade.bin` / `initramfs.itb` 校验刷写。
 
-## 只读真机工具
+> 当前已正式完成 **3 款机型（`F7005MV3`、`SG350H`、`SK-D847N`）真机读写闭环验证**；`SK-D840N` 已完成只读验证，写入路径默认锁定，待实机 P1/P2 验收后解锁。
 
-已验证 [SG350H 的 Linux 只读检查](reports/SG350H-验证.md)。服务只绑定电脑回环地址，设备端需要已核实的 SSH 主机密钥和已获授权的非交互登录。设置 BOOTWEB_HOSTS 为该设备独立的 known_hosts 文件路径。默认目标为 192.168.1.1。先按下文完成构建。
+## 支持机型与验证状态
 
-    python3 tools/live_board.py sg350h
-    python3 tools/test_live_web.py sg350h
-    python3 tools/serve_demo.py --layout sg350h --linux-readonly
+| 机型 (`--board`) | 分区类别 | 状态 | 寄生槽位（物理偏移） | 环境变量区（`mtd0`） | 上传上限 | 验证报告 |
+|---|---|---|---|---|---|---|
+| **ZTE F7005MV3 (N22)** | `nand-ubi` | 已正式可用（读写已验证） | `others+0x1c0000` (`0x4c0000`, 256 KiB) | `+0x280000` (128 KiB) | 120 MiB | [F7005MV3-验证.md](reports/F7005MV3-验证.md) |
+| **STAR SG350H** | `zxboot-ubi` 双段拼接 | 已正式可用（读写已验证） | `others+0x5c0000` (`0x47c0000`, 256 KiB) | `+0x180000` (512 KiB) | 64 MiB | [SG350H-验证.md](reports/SG350H-验证.md) |
+| **Skyworth SK-D847N** | `zxboot-ubi` 双段拼接 | 已正式可用（读写已验证） | `others+0x5c0000` (`0x47c0000`, 256 KiB) | `+0x180000` (128 KiB) | 64 MiB | [SK-D847N-验证.md](reports/SK-D847N-验证.md) |
+| **Skyworth SK-D840N** | `zxboot-ubi` 双段拼接 | 只读已验证，写入锁定 | `others+0x5c0000` (`0x47c0000`, 256 KiB) | 待实机核对（配置暂为 512 KiB） | 64 MiB | [SK-D840N-验证.md](reports/SK-D840N-验证.md) |
 
-此模式不会向设备上传固件。网页读取真实只读分区，设备身份或几何不匹配、坏块、ECC 错误或摘要不一致均拒绝下载。备份含设备私密信息，请勿公开。设备 BusyBox 环境下执行 sh zwrt-bootweb-ctl.sh check 可直接检查分区，无需 Python。该命令检查槽位是否为空，不能证明适合写入。
+> 双段 UBI 机型（`SG350H` / `SK-D840N` / `SK-D847N`）内核写入范围仅限 `kernel1`（`0x2200000`）与 `ubiconcat0` + `ubiconcat1`；`boot`、`others`、`parameter tags`、`GN25L95_datas`、`usercfg`、`middleware`、`wlan` 等受保护分区均在写窗口之外。
 
-## F7005 N22 实验产物
+## 如何进入 BootWeb
 
-执行 python3 tools/ram_candidate.py 生成 dist/experimental 下单独的 RAM 候选版。它只编入上游 F7005 的读路径，要求 N22 指纹，写入、擦除、重启均锁定。它仍依赖历史板级常量，尚未完成动态 ABI 适配和真机 RAM 启动验证。不要在设备上安装此镜像。原有恢复环境和实验产物必须分别验收。
+1. **连接网线**：将电脑网口直连光猫 **LAN 口**，电脑网卡设置为 **自动获取 IP（DHCP）**。
+2. **按键触发**：
+   - 将光猫**断电再上电**（或重启）。
+   - 启动约 **3 秒** 时会进入 BootWeb 的 **3 秒等待窗口**（此时指示灯会快闪提示）。
+   - 在等待窗口内**按住 Reset 键约 3 秒**，直到指示灯快闪 3 下后常亮，即进入 BootWeb 服务模式。
+   - 若不按 Reset，等待窗口结束后自动放行，正常启动原有系统（原厂固件或 ZWRT）。
+3. **打开网页**：电脑会自动获得 `192.168.113.100` ~ `192.168.113.110`（租期 3600 秒，无默认网关），浏览器访问：
+   - **http://192.168.113.1/**
 
-## 构建与复验
+> 若电脑未获取到地址，可手动配置静态 IP `192.168.113.100` / 子网掩码 `255.255.255.0`（不填网关）。
 
-在 x86_64 Linux 上安装 Python 3、curl 和 tar。在仓库根目录运行以下命令。首次获取 Zig 需要网络，也可按 tools/dependencies.lock.json 预置 .build/toolchain/zig-x86_64-linux-0.14.1/zig 及配套库。仓库含 lwIP 2.2.0 所需源码。
+## 如何使用 BootWeb 刷写或备份
 
-    bash tools/get-zig.sh
-    python3 tools/release.py
-    (cd dist && sha256sum -c SHA256SUMS)
+1. **只读分区备份**：进入页面后，先点击对应按钮下载全部受保护原厂分区（如 `Boot`、`参数区`、`others`、`GN25L95` / `usercfg` / `middleware` / `wlan`），**妥善保管在本地，切勿公开**。
+2. **上传并校验固件**：选择对应机型的 `squashfs-sysupgrade.bin` 或 `initramfs.itb`，点击 **上传并校验**。BootWeb 会严格校验包结构、头部 CRC32（`zxboot` `0x110`）、FIT 兼容性与 DTB 分区几何。
+3. **确认写入**：核对校验摘要与目标写入分区后点击确认，等待擦除、写入及回读校验全部完成（通常约 30–55 秒）。**写入期间请勿断电**。
+4. **重启**：完成后点击重启即可进入新系统。单次 BootWeb 会话完成一次写入后，如需再次写入，请重启并重新按住 Reset 进入 BootWeb。
 
-构建会校验编译器和 lwIP，生成四款镜像和校验文件，运行带 UBSan 的主机测试。仅在全部步骤成功后使用本轮产物。GitHub Actions 的 offline.yml 还会重编译并比较裸二进制。上游文档、旧报告和历史硬件源码仅供追溯，不适用于本分支。
+## 如何安装或更新 BootWeb
 
-## 本机网页
+> **重要安全提示**
+> - `ZX279133` 的 DRAM 起始地址为 `0x80000000`，**严禁**使用 `0x46000000` 等无效内存地址。
+> - 严禁手抄或混用其他机型的 `bootcmd` 与 `env_kib`；请务必以 `boards/<layout>.json` 为准，并在写入前后做回读校验。
+> - 写入前务必确认 `others` 尾部 256 KiB（`slot_kib`）为空白或仅为旧版 BootWeb。
 
-    python3 tools/serve_demo.py --layout sg350h --simulate-writes
+### 各机型标准 `bootcmd`（写入前核对）
 
-打开 http://127.0.0.1:8088 ，选择对应机型的 sysupgrade.bin，检查校验摘要后确认，等待模拟读回完成。省略 --simulate-writes 可只校验。默认模拟使用合成数据，下载的备份不能用于真机。结束后按 Ctrl+C，内存状态随进程释放。DHCP 测试使用内存以太网帧，不占用电脑网卡。设计网段为 192.168.113.0/24，服务地址 .1，地址池 .100 到 .110，租期 3600 秒，不通告默认网关。
-
-| --layout | 内核起点与容量（MiB） | UBI 起点与容量（MiB） |
+| 机型 | 槽位物理偏移 | 已验证 `bootcmd` |
 |---|---|---|
-| f7005 | 7 + 16 | 23 + 233 |
-| sg350h | 34 + 32 | 2 + 32，76 + 179 |
-| sk-d840n | 34 + 32 | 2 + 32，92 + 164 |
-| sk-d847n | 34 + 32 | 2 + 32，92 + 164 |
+| `f7005` | `0x4c0000` | `nand read 0x93000000 0x4c0000 0x40000; bootm 0x93000000; nand read 0x88000000 0x700000 0x1000000; bootm 0x88000000` |
+| `sg350h` | `0x47c0000` | `nand read 0x93000000 0x47c0000 0x40000; bootm 0x93000000; zxboot` |
+| `sk-d847n` | `0x47c0000` | `nand read 0x93000000 0x47c0000 0x40000; bootm 0x93000000; zxboot` |
 
-双段 UBI 在 C 内核使用 0x10000000 作为虚拟起点，实际操作前映射到物理段。此值不能作物理写入地址。检查 CONTROL、固件元数据、FIT 兼容性与包完整性不等同于验证发布者身份。
+### 方式一：通过 U-Boot 串口（TTL）首次安装或更新
 
-## 离线工具
+适用于原厂未开 SSH/Telnet 的设备，或需要从 U-Boot 救援的场景（波特率 `115200 8N1`）。
 
-    python3 tools/web_replay.py sg350h /path/to/sysupgrade.bin
-    python3 tools/backup_check.py /mnt/f/Documents/光猫
-    ./zwrt-bootweb-ctl.sh check sg350h dist/zwrt-bootweb-sg350h.img
-    ./zwrt-bootweb-ctl.sh simulate sg350h dist/zwrt-bootweb-sg350h.img
+1. 上电中断进入 U-Boot（`=> `），先核对 NAND 信息、`nand bad` 及目标槽位状态。
+2. 将镜像传到 DRAM `0x93000000`（二选一）：
+   - **YMODEM-1K**（无需配网，不受防火墙影响）：`loady 0x93000000`
+   - **TFTP**：`tftpboot 0x93000000 <image>.img`
+3. 校验内存 CRC32（与构建产物的 CRC32 一致）并按 `2048 B` 页边界补 `0xFF`。以 `sk-d847n-write.img`（假设长度 `0x24aa8`，向上对齐为 `0x25000`，需补 `0x558` 字节）为例：
+   ```text
+   crc32 0x93000000 0x24aa8
+   mw.b 0x93024aa8 0xff 0x558
+   ```
+   *(建议首次在新 U-Boot 版本上先运行一次无写入 `bootm 0x93000000`，确认能识别 Reset 并返回 `=> ` 后，再重新传回干净镜像执行写入。)*
+4. 擦除、写入槽位并**从另一内存地址回读校验**：
+   ```text
+   nand erase 0x47c0000 0x40000
+   nand write 0x93000000 0x47c0000 0x25000
+   nand read 0x93100000 0x47c0000 0x25000
+   crc32 0x93100000 0x24aa8
+   ```
+5. 首次安装需更新并保存 `bootcmd`（**更新旧版 BootWeb 且 `bootcmd` 已正确时无需再改 env**）：
+   ```text
+   setenv bootcmd 'nand read 0x93000000 0x47c0000 0x40000; bootm 0x93000000; zxboot'
+   printenv bootcmd
+   saveenv
+   ```
+6. 执行 `reset`，确认日志中已从槽位加载 BootWeb 并正常放行启动。
 
-web_replay 通过本机 HTTP 上传并确认。backup_check 只读取原目录结构的创维和 SG350H 备份，检查已知 Boot 摘要并报告 others 尾部状态。check 检查镜像、机型和模拟槽，simulate 在内存保存环境、安装、读回、回滚并比较原状态。install 和 rollback 的真机命令均拒绝执行。模拟环境标记不包含真实启动命令。
+### 方式二：在 ZWRT Linux 中免拆热更新 BootWeb
 
-## 新机型接入与验收
+适用于**已经安装过 BootWeb 并运行 ZWRT** 的设备。仅更新 `others` 尾部 256 KiB 槽位，不触碰 `mtd0` 环境变量区。
 
-1. boards/schema.json 定义字段。更改 JSON 后运行 python3 tools/device_ctl.py 更新设备端预检，再运行全套测试。先核对独立备份、DTS、擦除块和保护范围，在 boards 增加 JSON。同步审核 tools/boards.py 的标识和几何白名单、布局枚举、host/core.py、服务端名称及 Web 文案。
-2. 复核 src/mtd_concat.c、src/flash.c、host/simulator.py 的物理边界和受保护区。用异机固件、坏块、跨段写入和回滚失败测试拒绝路径。新布局不能只靠 JSON 获得写权限。
-3. 真机前先核实启动环境、网口、内存、ECC、坏块、看门狗及正常启动回退。快照识别不代表已完成动态 ABI 适配。两款创维的首块相同，必须区分完整镜像。
-4. F7005MV3 需复验网络、升级与启动。SG350H 需复验 Reset、跨段升级和 overlay 容量。创维两款需先核实网口、Reset、MTD 和 PHY LED，并比较无线校准区。四款均需验证断电重启和回滚。上述事项不在本次实机操作范围内。
+1. 先核对 `/proc/mtd` 中 `others` 的 MTD 编号（以下以 `mtd3`、偏移 `0x5c0000` 为例；`F7005MV3` 通常为 `mtd1`、偏移 `0x1c0000`）以及当前版本匹配的 `mtd-rw.ko`（`vermagic` 需与 `uname -r` 一致）。
+2. 加载 `mtd-rw.ko` 解锁只读分区，擦除并写入槽位，随后**回读比对 SHA-256**：
+   ```sh
+   insmod mtd-rw.ko i_want_a_brick=1
+   flash_erase /dev/mtd3 0x5c0000 2
+   nandwrite -p -s 0x5c0000 /dev/mtd3 /tmp/sk-d847n-write.img
+   # 回读前 LEN 字节并与本地镜像 sha256sum 核对（LEN 为镜像精确字节数）
+   dd if=/dev/mtd3 bs=1 skip=6029312 count=LEN 2>/dev/null | sha256sum
+   sha256sum /tmp/sk-d847n-write.img
+   ```
+   确认两侧 SHA-256 **完全一致**后再重启。
 
-项目沿用上游 GPL-2.0-only，lwIP 的许可证见 third_party/lwip/COPYING。
+## 从源码构建与测试
 
-### SK-D840N 实机检查
+在 `x86_64` Linux / WSL 上安装 Python 3、`curl`、`tar`（仓库已内置 lwIP 2.2.0 源码）：
 
-见 [SK-D840N 验证报告](reports/SK-D840N-验证.md)。可通过 BOOTWEB_HOST 指定 IPv4 地址，通过 BOOTWEB_SOCKET 指定已验证目标的 OpenSSH 复用套接字。仅使用本人控制、对应当前设备的会话和 BOOTWEB_HOSTS 文件。工具不保存登录密码。tools/live_board.py 将完整快照和环境区之前的启动代码分开核验，后者只作为识别证据。
+```sh
+bash tools/get-zig.sh
+python3 tools/release.py
+(cd dist && sha256sum -c SHA256SUMS)
+```
 
-### SK-D847N 无线校准核验
+`tools/release.py` 会校验工具链、编译四款离线镜像并运行包含 UBSan 的主机回归测试。
 
-查看 [SK-D847N 实机报告](reports/SK-D847N-验证.md)。在仓库根目录按上文设置已验证的 SSH 连接，运行 python3 -m tools.check_wlan sk-d847n /mnt/f/Documents/光猫/SK-D847N 。工具要求恰好一份全片备份中的 WLAN 区域与实机一致，并核对提取文件和两个 PHY 的 EEPROM。若调试文件不可读，检查会停止，不会改变挂载或权限。对于 sk-d840n，只比对独立 WLAN 备份。
+### 构建可写入的真机 BootWeb 镜像
+
+对已解锁机型（`f7005`、`sg350h`、`sk-d847n`），使用 `--vendor-ram --vendor-write` 构建并封装 uImage：
+
+```sh
+# 以 sk-d847n 为例，可替换为 f7005 / sg350h
+python3 tools/build.py --vendor-ram --vendor-write --board sk-d847n --ubsan
+python3 tools/mk_f7005_img.py \
+  --bin .build/ram-write-sk-d847n.bin \
+  --elf .build/ram-write-sk-d847n.elf \
+  --name BOOTWEB-SK-D847N \
+  --timestamp 0 \
+  --out dist/experimental/sk-d847n-write.img
+```
+
+如需构建严格只读的 RAM 探测候选版（写入/擦除/重启均锁定），运行：
+
+```sh
+python3 tools/ram_candidate.py
+```
+
+## 本机模拟与调试工具
+
+无需连接光猫即可在电脑上验证网页流程与固件包：
+
+```sh
+python3 tools/serve_demo.py --layout sg350h --simulate-writes
+```
+
+访问 `http://127.0.0.1:8088` 即可测试上传、校验与模拟写入。其他常用工具：
+
+- `python3 tools/web_replay.py <layout> /path/to/sysupgrade.bin`：通过本机 HTTP 回放上传与确认。
+- `python3 tools/live_board.py <layout>` / `python3 tools/test_live_web.py <layout>`：在已核实 SSH 的设备上做只读诊断与分区检查。
+- `python3 tools/backup_check.py <backup_dir>`：检查备份目录的 Boot 摘要与 `others` 尾部状态。
+- `./zwrt-bootweb-ctl.sh check <layout> <image>`：检查镜像与布局匹配情况。
+
+## 新机型接入
+
+1. 在 `boards/` 中新增 JSON（遵循 `boards/schema.json`），核实 DTS、擦除块、坏块、受保护分区、`env_kib` 与 `slot_kib`。
+2. 同步审核 `tools/boards.py`、`src/mtd_concat.c`、`src/flash.c`、`adapter/vendor_ram.c` 与 `adapter/entry.c`。
+3. 先构建并实机通过 P1 只读验证（启动放行、Reset 触发、备份下载、上传校验与取消），再单独解锁 P2 写入并提交验证报告。
+
+## 开源协议
+
+- 主项目：`GPL-2.0-only`
+- 内嵌网络栈 `lwIP 2.2.0`：`BSD-3-Clause`
